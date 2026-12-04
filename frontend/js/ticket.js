@@ -15,7 +15,7 @@ $(document).ready(function () {
 
   // Editor
   const editor = new SpTicket.Editor();
-  editor.initEditor('#newMessage', $form, {}).then(function (editor) {
+  editor.initEditor('#newMessage', $form, $.fn.editor.withImages()).then(function (editor) {
     updateSubmitButtons(editor);
     editor.on('SetContent', () => updateSubmitButtons(editor));
     editor.on('keyup', () => updateSubmitButtons(editor));
@@ -131,7 +131,7 @@ $(document).ready(function () {
       }, 1000);
     };
     this.listen = () => {
-      App.Notifications.connector().join('Frontend.App.Modules.Ticket.Models.Ticket.' + ticketId).listen('.App\\Modules\\Ticket\\Events\\OperatorReplyCreated', instance.fetchNewMessage).listen('.App\\Modules\\Ticket\\Events\\UserReplyCreated', instance.fetchNewMessage).listen('.App\\Modules\\Ticket\\Events\\DepartmentUpdated', e => {
+      App.Notifications.connector().join(ticketChannel).listen('.App\\Modules\\Ticket\\Events\\OperatorReplyCreated', instance.fetchNewMessage).listen('.App\\Modules\\Ticket\\Events\\UserReplyCreated', instance.fetchNewMessage).listen('.App\\Modules\\Ticket\\Events\\DepartmentUpdated', e => {
         $('.sp-ticket-department').text(e.name);
       }).listen('.App\\Modules\\Ticket\\Events\\PriorityUpdated', e => {
         $('.sp-ticket-priority').text(e.name).css('background-color', e.colour);
@@ -162,7 +162,7 @@ $(document).ready(function () {
       // Unsubscribe from channel before leaving page, even when it enters the back/forward cache (which happens on
       // ordinary link clicks). Join again if the page is restored.
       window.addEventListener('pagehide', function (e) {
-        App.Notifications.connector().leave('Frontend.App.Modules.Ticket.Models.Ticket.' + ticketId);
+        App.Notifications.connector().leave(ticketChannel);
         if (e.persisted) {
           window.addEventListener('pageshow', instance.listen, {
             once: true
@@ -241,6 +241,11 @@ $(document).ready(function () {
    * Displays message and highlights it temporarily
    */
   function showMessage(message) {
+    const id = $(message).data('id');
+    if (typeof id !== 'undefined' && $('.sp-message[data-id="' + id + '"]').length) {
+      return;
+    }
+
     // Show new message
     if (descReplyOrder) {
       message = $(message).prependTo($('.sp-messages-container'));

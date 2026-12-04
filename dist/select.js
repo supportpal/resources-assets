@@ -251,7 +251,10 @@
     });
     return result;
   };
-  const code_points = [[0, 65535]];
+
+  // code_points without blocks that never fold: CJK Unified Ideographs, Yijing,
+  // Yi, Lisu, Vai, Hangul, surrogates and private use.
+  const folding_code_points = [[0x0000, 0x33FF], [0xA640, 0xABFF], [0xF900, 0xFFFF]];
   const accent_pat = '[\u0300-\u036F\u{b7}\u{2be}\u{2bc}]';
   let unicode_map;
   let multi_char_reg;
@@ -288,7 +291,8 @@
     "p": "ƥᵽꝑꝓꝕρ",
     "q": "ꝗꝙɋ",
     "r": "ɍɽꝛꞧꞃ",
-    "s": "ßȿꞩꞅʂ",
+    "s": "ȿꞩꞅʂ",
+    "ss": "ß",
     "t": "ŧƭʈⱦꞇ",
     "th": "þ",
     "tz": "ꜩ",
@@ -313,7 +317,7 @@
    */
   const initialize = _code_points => {
     if (unicode_map !== undefined) return;
-    unicode_map = generateMap(code_points);
+    unicode_map = generateMap(folding_code_points);
   };
   /**
    * Helper method for normalize a string
@@ -348,6 +352,11 @@
   function* generator(code_points) {
     for (const [code_point_min, code_point_max] of code_points) {
       for (let i = code_point_min; i <= code_point_max; i++) {
+        // Skip UTF-16 surrogate code units, which are not valid
+        // Unicode scalar values on their own.
+        if (i >= 0xD800 && i <= 0xDFFF) {
+          continue;
+        }
         let composed = String.fromCharCode(i);
         let folded = asciifold(composed);
         if (folded == composed.toLowerCase()) {
@@ -702,12 +711,14 @@
    * ```
    *
    */
-  const iterate$2 = (object, callback) => {
+  const iterate$3 = (object, callback) => {
     if (Array.isArray(object)) {
       object.forEach(callback);
     } else {
       for (var key in object) {
-        if (object.hasOwnProperty(key)) {
+        // do not call object.hasOwnProperty() directly: the object may have
+        // its own "hasOwnProperty" key (e.g. an item with that id)
+        if (Object.prototype.hasOwnProperty.call(object, key)) {
           callback(object[key], key);
         }
       }
@@ -848,7 +859,7 @@
               sum += scoreValue(value, token, 1);
             }
           } else {
-            iterate$2(weights, (weight, field) => {
+            iterate$3(weights, (weight, field) => {
               sum += scoreValue(getAttrFn(data, field), token, weight);
             });
           }
@@ -874,7 +885,7 @@
       } else {
         return function (data) {
           var sum = 0;
-          iterate$2(tokens, token => {
+          iterate$3(tokens, token => {
             sum += scoreObject(token, data);
           });
           return sum / token_count;
@@ -895,8 +906,7 @@
     _getSortFunction(search) {
       var implicit_score,
         sort_flds = [];
-      const self = this,
-        options = search.options,
+      const options = search.options,
         sort = !search.query && options.sort_empty ? options.sort_empty : options.sort;
       if (typeof sort == 'function') {
         return sort.bind(this);
@@ -908,7 +918,7 @@
        */
       const get_field = function (name, result) {
         if (name === '$score') return result.score;
-        return search.getAttrFn(self.items[result.id], name);
+        return search.getAttrFn(result.item, name);
       };
       // parse options
       if (sort) {
@@ -1006,20 +1016,22 @@
       const fn_score = options.score || self._getScoreFunction(search);
       // perform search and sort
       if (query.length) {
-        iterate$2(self.items, (item, id) => {
+        iterate$3(self.items, (item, id) => {
           score = fn_score(item);
           if (options.filter === false || score > 0) {
             search.items.push({
               'score': score,
-              'id': id
+              'id': id,
+              'item': item
             });
           }
         });
       } else {
-        iterate$2(self.items, (_, id) => {
+        iterate$3(self.items, (item, id) => {
           search.items.push({
             'score': 1,
-            'id': id
+            'id': id,
+            'item': item
           });
         });
       }
@@ -1139,7 +1151,7 @@
    * Prevent default
    *
    */
-  const preventDefault$1 = (evt, stop = false) => {
+  const preventDefault$2 = (evt, stop = false) => {
     if (evt) {
       evt.preventDefault();
       if (stop) {
@@ -1151,7 +1163,7 @@
    * Add event helper
    *
    */
-  const addEvent$1 = (target, type, callback, options) => {
+  const addEvent$2 = (target, type, callback, options) => {
     target.addEventListener(type, callback, options);
   };
   /**
@@ -1208,7 +1220,7 @@
    * ```
    *
    */
-  const iterate$1 = (object, callback) => {
+  const iterate$2 = (object, callback) => {
     if (Array.isArray(object)) {
       object.forEach(callback);
     } else {
@@ -1226,21 +1238,21 @@
    *
    * param query should be {}
    */
-  const getDom$1 = query => {
+  const getDom$2 = query => {
     if (query.jquery) {
       return query[0];
     }
     if (query instanceof HTMLElement) {
       return query;
     }
-    if (isHtmlString$1(query)) {
+    if (isHtmlString$2(query)) {
       var tpl = document.createElement('template');
       tpl.innerHTML = query.trim(); // Never return a text node of whitespace as the result
       return tpl.content.firstChild;
     }
     return document.querySelector(query);
   };
-  const isHtmlString$1 = arg => {
+  const isHtmlString$2 = arg => {
     if (typeof arg === 'string' && arg.indexOf('<') > -1) {
       return true;
     }
@@ -1269,9 +1281,9 @@
    * Add css classes
    *
    */
-  const addClasses$1 = (elmts, ...classes) => {
-    var norm_classes = classesArray$1(classes);
-    elmts = castAsArray$1(elmts);
+  const addClasses$2 = (elmts, ...classes) => {
+    var norm_classes = classesArray$2(classes);
+    elmts = castAsArray$2(elmts);
     elmts.map(el => {
       norm_classes.map(cls => {
         el.classList.add(cls);
@@ -1282,9 +1294,9 @@
    * Remove css classes
    *
    */
-  const removeClasses = (elmts, ...classes) => {
-    var norm_classes = classesArray$1(classes);
-    elmts = castAsArray$1(elmts);
+  const removeClasses$1 = (elmts, ...classes) => {
+    var norm_classes = classesArray$2(classes);
+    elmts = castAsArray$2(elmts);
     elmts.map(el => {
       norm_classes.map(cls => {
         el.classList.remove(cls);
@@ -1295,9 +1307,9 @@
    * Return arguments
    *
    */
-  const classesArray$1 = args => {
+  const classesArray$2 = args => {
     var classes = [];
-    iterate$1(args, _classes => {
+    iterate$2(args, _classes => {
       if (typeof _classes === 'string') {
         _classes = _classes.trim().split(/[\t\n\f\r\s]/);
       }
@@ -1311,7 +1323,7 @@
    * Create an array from arg if it's not already an array
    *
    */
-  const castAsArray$1 = arg => {
+  const castAsArray$2 = arg => {
     if (!Array.isArray(arg)) {
       arg = [arg];
     }
@@ -1373,7 +1385,7 @@
    *
    */
   const setAttr = (el, attrs) => {
-    iterate$1(attrs, (val, attr) => {
+    iterate$2(attrs, (val, attr) => {
       if (val == null) {
         el.removeAttribute(attr);
       } else {
@@ -1450,14 +1462,14 @@
   };
   const KEY_A = 65;
   const KEY_RETURN = 13;
-  const KEY_ESC = 27;
+  const KEY_ESC$1 = 27;
   const KEY_LEFT = 37;
   const KEY_UP = 38;
   const KEY_RIGHT = 39;
   const KEY_DOWN = 40;
   const KEY_BACKSPACE = 8;
   const KEY_DELETE = 46;
-  const KEY_TAB = 9;
+  const KEY_TAB$1 = 9;
   const IS_MAC = typeof navigator === 'undefined' ? false : /Mac/.test(navigator.userAgent);
   const KEY_SHORTCUT = IS_MAC ? 'metaKey' : 'ctrlKey'; // ctrl key or apple key for ma
 
@@ -1630,12 +1642,12 @@
         optgroup_data.$order = optgroup_data.$order || ++$order;
         settings_element.optgroups.push(optgroup_data);
         id = optgroup_data[field_optgroup_value];
-        iterate$1(optgroup.children, option => {
+        iterate$2(optgroup.children, option => {
           addOption(option, id);
         });
       };
       settings_element.maxItems = input.hasAttribute('multiple') ? null : 1;
-      iterate$1(input.children, child => {
+      iterate$2(input.children, child => {
         tagName = child.tagName.toLowerCase();
         if (tagName === 'optgroup') {
           addGroup(child);
@@ -1655,7 +1667,7 @@
         var value = (_b = (_a = input === null || input === void 0 ? void 0 : input.value) === null || _a === void 0 ? void 0 : _a.trim()) !== null && _b !== void 0 ? _b : '';
         if (!settings.allowEmptyOption && !value.length) return;
         const values = value.split(settings.delimiter);
-        iterate$1(values, value => {
+        iterate$2(values, value => {
           const option = {};
           option[field_label] = value;
           option[field_value] = value;
@@ -1664,7 +1676,7 @@
         settings_element.items = values;
       } else {
         settings_element.options = JSON.parse(data_raw);
-        iterate$1(settings_element.options, opt => {
+        iterate$2(settings_element.options, opt => {
           settings_element.items.push(opt[field_value]);
         });
       }
@@ -1707,7 +1719,7 @@
       this.refreshTimeout = null;
       instance_i++;
       var dir;
-      var input = getDom$1(input_arg);
+      var input = getDom$2(input_arg);
       if (input.tomselect) {
         throw new Error('Tom Select already initialized on this element');
       }
@@ -1754,29 +1766,29 @@
       this.setupCallbacks();
       this.setupTemplates();
       // Create all elements
-      const wrapper = getDom$1('<div>');
-      const control = getDom$1('<div>');
+      const wrapper = getDom$2('<div>');
+      const control = getDom$2('<div>');
       const dropdown = this._render('dropdown');
-      const dropdown_content = getDom$1(`<div role="listbox" tabindex="-1">`);
+      const dropdown_content = getDom$2(`<div role="listbox" tabindex="-1">`);
       const classes = this.input.getAttribute('class') || '';
       const inputMode = settings.mode;
       var control_input;
-      addClasses$1(wrapper, settings.wrapperClass, classes, inputMode);
-      addClasses$1(control, settings.controlClass);
+      addClasses$2(wrapper, settings.wrapperClass, classes, inputMode);
+      addClasses$2(control, settings.controlClass);
       append(wrapper, control);
-      addClasses$1(dropdown, settings.dropdownClass, inputMode);
+      addClasses$2(dropdown, settings.dropdownClass, inputMode);
       if (settings.copyClassesToDropdown) {
-        addClasses$1(dropdown, classes);
+        addClasses$2(dropdown, classes);
       }
-      addClasses$1(dropdown_content, settings.dropdownContentClass);
+      addClasses$2(dropdown_content, settings.dropdownContentClass);
       append(dropdown, dropdown_content);
-      getDom$1(settings.dropdownParent || wrapper).appendChild(dropdown);
+      getDom$2(settings.dropdownParent || wrapper).appendChild(dropdown);
       // default controlInput
-      if (isHtmlString$1(settings.controlInput)) {
-        control_input = getDom$1(settings.controlInput);
+      if (isHtmlString$2(settings.controlInput)) {
+        control_input = getDom$2(settings.controlInput);
         // set attributes
         var attrs = ['autocorrect', 'autocapitalize', 'autocomplete', 'spellcheck', 'aria-label'];
-        iterate$1(attrs, attr => {
+        iterate$2(attrs, attr => {
           if (input.getAttribute(attr)) {
             setAttr(control_input, {
               [attr]: input.getAttribute(attr)
@@ -1788,10 +1800,10 @@
         this.focus_node = control_input;
         // dom element
       } else if (settings.controlInput) {
-        control_input = getDom$1(settings.controlInput);
+        control_input = getDom$2(settings.controlInput);
         this.focus_node = control_input;
       } else {
-        control_input = getDom$1('<input/>');
+        control_input = getDom$2('<input/>');
         this.focus_node = control;
       }
       this.wrapper = wrapper;
@@ -1833,7 +1845,7 @@
       const label = document.querySelector(query);
       const label_click = self.focus.bind(self);
       if (label) {
-        addEvent$1(label, 'click', label_click);
+        addEvent$2(label, 'click', label_click);
         setAttr(label, {
           for: control_id
         });
@@ -1850,7 +1862,7 @@
       wrapper.style.maxWidth = input.style.maxWidth;
       if (self.plugins.names.length) {
         const classes_plugins = 'plugin-' + self.plugins.names.join(' plugin-');
-        addClasses$1([wrapper, dropdown], classes_plugins);
+        addClasses$2([wrapper, dropdown], classes_plugins);
       }
       if ((settings.maxItems === null || settings.maxItems > 1) && self.is_select_tag) {
         setAttr(input, {
@@ -1871,27 +1883,27 @@
       if (settings.load && settings.loadThrottle) {
         settings.load = loadDebounce(settings.load, settings.loadThrottle);
       }
-      addEvent$1(dropdown, 'mousemove', () => {
+      addEvent$2(dropdown, 'mousemove', () => {
         self.ignoreHover = false;
       });
-      addEvent$1(dropdown, 'mouseenter', e => {
+      addEvent$2(dropdown, 'mouseenter', e => {
         var target_match = parentMatch(e.target, '[data-selectable]', dropdown);
         if (target_match) self.onOptionHover(e, target_match);
       }, {
         capture: true
       });
       // clicking on an option should select it
-      addEvent$1(dropdown, 'click', evt => {
+      addEvent$2(dropdown, 'click', evt => {
         const option = parentMatch(evt.target, '[data-selectable]');
         if (option) {
           self.onOptionSelect(evt, option);
-          preventDefault$1(evt, true);
+          preventDefault$2(evt, true);
         }
       });
-      addEvent$1(control, 'click', evt => {
+      addEvent$2(control, 'click', evt => {
         var target_match = parentMatch(evt.target, '[data-ts-item]', control);
         if (target_match && self.onItemSelect(evt, target_match)) {
-          preventDefault$1(evt, true);
+          preventDefault$2(evt, true);
           return;
         }
         // retain focus (see control_input mousedown)
@@ -1899,16 +1911,16 @@
           return;
         }
         self.onClick();
-        preventDefault$1(evt, true);
+        preventDefault$2(evt, true);
       });
       // keydown on focus_node for arrow_down/arrow_up
-      addEvent$1(focus_node, 'keydown', e => self.onKeyDown(e));
+      addEvent$2(focus_node, 'keydown', e => self.onKeyDown(e));
       // keypress and input/keyup
-      addEvent$1(control_input, 'keypress', e => self.onKeyPress(e));
-      addEvent$1(control_input, 'input', e => self.onInput(e));
-      addEvent$1(focus_node, 'blur', e => self.onBlur(e));
-      addEvent$1(focus_node, 'focus', e => self.onFocus(e));
-      addEvent$1(control_input, 'paste', e => self.onPaste(e));
+      addEvent$2(control_input, 'keypress', e => self.onKeyPress(e));
+      addEvent$2(control_input, 'input', e => self.onInput(e));
+      addEvent$2(focus_node, 'blur', e => self.onBlur(e));
+      addEvent$2(focus_node, 'focus', e => self.onFocus(e));
+      addEvent$2(control_input, 'paste', e => self.onPaste(e));
       const doc_mousedown = evt => {
         // blur if target is outside of this instance
         // dropdown is not always inside wrapper
@@ -1928,7 +1940,7 @@
           evt.stopPropagation();
           // clicking anywhere in the control should not blur the control_input (which would close the dropdown)
         } else {
-          preventDefault$1(evt, true);
+          preventDefault$2(evt, true);
         }
       };
       const win_scroll = () => {
@@ -1943,10 +1955,10 @@
           self.refreshState();
         }
       };
-      addEvent$1(input, 'invalid', input_invalid);
-      addEvent$1(document, 'mousedown', doc_mousedown);
-      addEvent$1(window, 'scroll', win_scroll, passive_event);
-      addEvent$1(window, 'resize', win_scroll, passive_event);
+      addEvent$2(input, 'invalid', input_invalid);
+      addEvent$2(document, 'mousedown', doc_mousedown);
+      addEvent$2(window, 'scroll', win_scroll, passive_event);
+      addEvent$2(window, 'resize', win_scroll, passive_event);
       this._destroy = () => {
         input.removeEventListener('invalid', input_invalid);
         document.removeEventListener('mousedown', doc_mousedown);
@@ -1971,7 +1983,7 @@
       self.inputState();
       self.isSetup = true;
       self.on('change', this.onChange);
-      addClasses$1(input, 'tomselected', 'ts-hidden-accessible');
+      addClasses$2(input, 'tomselected', 'ts-hidden-accessible');
       self.trigger('initialize');
       // preload options
       if (settings.preload === true) {
@@ -1986,7 +1998,7 @@
       // build options table
       this.addOptions(options);
       // build optgroup table
-      iterate$1(optgroups, optgroup => {
+      iterate$2(optgroups, optgroup => {
         this.registerOptionGroup(optgroup);
       });
     }
@@ -2120,7 +2132,7 @@
     onPaste(e) {
       var self = this;
       if (self.isInputHidden || self.isLocked) {
-        preventDefault$1(e);
+        preventDefault$2(e);
         return;
       }
       // If a regex or string is included, this will split the pasted
@@ -2135,7 +2147,7 @@
           return;
         }
         var splitInput = pastedText.trim().split(self.settings.splitOn);
-        iterate$1(splitInput, piece => {
+        iterate$2(splitInput, piece => {
           const hash = hash_key(piece);
           if (hash) {
             if (this.options[piece]) {
@@ -2154,13 +2166,13 @@
     onKeyPress(e) {
       var self = this;
       if (self.isLocked) {
-        preventDefault$1(e);
+        preventDefault$2(e);
         return;
       }
       var character = String.fromCharCode(e.keyCode || e.which);
       if (self.settings.create && self.settings.mode === 'multi' && character === self.settings.delimiter) {
         self.createItem();
-        preventDefault$1(e);
+        preventDefault$2(e);
         return;
       }
     }
@@ -2172,8 +2184,8 @@
       var self = this;
       self.ignoreHover = true;
       if (self.isLocked) {
-        if (e.keyCode !== KEY_TAB) {
-          preventDefault$1(e);
+        if (e.keyCode !== KEY_TAB$1) {
+          preventDefault$2(e);
         }
         return;
       }
@@ -2182,16 +2194,16 @@
         case KEY_A:
           if (isKeyDown(KEY_SHORTCUT, e)) {
             if (self.control_input.value == '') {
-              preventDefault$1(e);
+              preventDefault$2(e);
               self.selectAll();
               return;
             }
           }
           break;
         // esc: close dropdown
-        case KEY_ESC:
+        case KEY_ESC$1:
           if (self.isOpen) {
-            preventDefault$1(e, true);
+            preventDefault$2(e, true);
             self.close();
           }
           self.clearActiveItems();
@@ -2204,7 +2216,7 @@
             let next = self.getAdjacent(self.activeOption, 1);
             if (next) self.setActiveOption(next);
           }
-          preventDefault$1(e);
+          preventDefault$2(e);
           return;
         // up: move selection up
         case KEY_UP:
@@ -2212,19 +2224,19 @@
             let prev = self.getAdjacent(self.activeOption, -1);
             if (prev) self.setActiveOption(prev);
           }
-          preventDefault$1(e);
+          preventDefault$2(e);
           return;
         // return: select active option
         case KEY_RETURN:
           if (self.canSelect(self.activeOption)) {
             self.onOptionSelect(e, self.activeOption);
-            preventDefault$1(e);
+            preventDefault$2(e);
             // if the option_create=null, the dropdown might be closed
           } else if (self.settings.create && self.createItem()) {
-            preventDefault$1(e);
+            preventDefault$2(e);
             // don't submit form when searching for a value
           } else if (document.activeElement == self.control_input && self.isOpen) {
-            preventDefault$1(e);
+            preventDefault$2(e);
           }
           return;
         // left: modifiy item selection to the left
@@ -2236,15 +2248,15 @@
           self.advanceSelection(1, e);
           return;
         // tab: select active option and/or create item
-        case KEY_TAB:
+        case KEY_TAB$1:
           if (self.settings.selectOnTab) {
             if (self.canSelect(self.activeOption)) {
               self.onOptionSelect(e, self.activeOption);
               // prevent default [tab] behaviour of jump to the next field
               // if select isFull, then the dropdown won't be open and [tab] will work normally
-              preventDefault$1(e);
+              preventDefault$2(e);
             } else if (self.settings.create && self.createItem()) {
-              preventDefault$1(e);
+              preventDefault$2(e);
             }
           }
           return;
@@ -2256,7 +2268,7 @@
       }
       // don't enter text in the control_input when active items are selected
       if (self.isInputHidden && !isKeyDown(KEY_SHORTCUT, e)) {
-        preventDefault$1(e);
+        preventDefault$2(e);
       }
     }
     /**
@@ -2308,7 +2320,7 @@
       var wasFocused = self.isFocused;
       if (self.isDisabled || self.isReadOnly) {
         self.blur();
-        preventDefault$1(e);
+        preventDefault$2(e);
         return;
       }
       if (self.ignoreFocus) return;
@@ -2397,7 +2409,7 @@
     onItemSelect(evt, item) {
       var self = this;
       if (!self.isLocked && self.settings.mode === 'multi') {
-        preventDefault$1(evt);
+        preventDefault$2(evt);
         self.setActiveItem(item, evt);
         return true;
       }
@@ -2431,7 +2443,7 @@
     load(value) {
       const self = this;
       if (!self.canLoad(value)) return;
-      addClasses$1(self.wrapper, self.settings.loadingClass);
+      addClasses$2(self.wrapper, self.settings.loadingClass);
       self.loading++;
       const callback = self.loadCallback.bind(self);
       self.settings.load.call(self, value, callback);
@@ -2448,7 +2460,7 @@
       self.setupOptions(options, optgroups);
       self.refreshOptions(self.isFocused && !self.isInputHidden);
       if (!self.loading) {
-        removeClasses(self.wrapper, self.settings.loadingClass);
+        removeClasses$1(self.wrapper, self.settings.loadingClass);
       }
       self.trigger('load', options, optgroups);
     }
@@ -2539,7 +2551,7 @@
             self.setActiveItemClass(item);
           }
         }
-        preventDefault$1(e);
+        preventDefault$2(e);
       } else if (eventName === 'click' && isKeyDown(KEY_SHORTCUT, e) || eventName === 'keydown' && isKeyDown('shiftKey', e)) {
         if (item.classList.contains('active')) {
           self.removeActiveItem(item);
@@ -2563,8 +2575,8 @@
     setActiveItemClass(item) {
       const self = this;
       const last_active = self.control.querySelector('.last-active');
-      if (last_active) removeClasses(last_active, 'last-active');
-      addClasses$1(item, 'active last-active');
+      if (last_active) removeClasses$1(last_active, 'last-active');
+      addClasses$2(item, 'active last-active');
       self.trigger('item_select', item);
       if (self.activeItems.indexOf(item) == -1) {
         self.activeItems.push(item);
@@ -2577,14 +2589,14 @@
     removeActiveItem(item) {
       var idx = this.activeItems.indexOf(item);
       this.activeItems.splice(idx, 1);
-      removeClasses(item, 'active');
+      removeClasses$1(item, 'active');
     }
     /**
      * Clears all the active items
      *
      */
     clearActiveItems() {
-      removeClasses(this.activeItems, 'active');
+      removeClasses$1(this.activeItems, 'active');
       this.activeItems = [];
     }
     /**
@@ -2605,7 +2617,7 @@
       setAttr(option, {
         'aria-selected': 'true'
       });
-      addClasses$1(option, 'active');
+      addClasses$2(option, 'active');
       if (scroll) this.scrollToOption(option);
     }
     /**
@@ -2643,7 +2655,7 @@
      */
     clearActiveOption() {
       if (this.activeOption) {
-        removeClasses(this.activeOption, 'active');
+        removeClasses$1(this.activeOption, 'active');
         setAttr(this.activeOption, {
           'aria-selected': null
         });
@@ -2664,7 +2676,7 @@
       self.inputState();
       self.close();
       self.activeItems = activeItems;
-      iterate$1(activeItems, item => {
+      iterate$2(activeItems, item => {
         self.setActiveItemClass(item);
       });
     }
@@ -2746,14 +2758,12 @@
      */
     getSearchOptions() {
       var settings = this.settings;
-      var sort = settings.sortField;
-      if (typeof settings.sortField === 'string') {
-        sort = [{
-          field: settings.sortField
-        }];
-      }
+      var fields = typeof settings.searchField === 'string' ? [settings.searchField] : settings.searchField;
+      var sort = typeof settings.sortField === 'string' ? [{
+        field: settings.sortField
+      }] : settings.sortField;
       return {
-        fields: settings.searchField,
+        fields: fields,
         conjunction: settings.searchConjunction,
         sort: sort,
         nesting: settings.nesting
@@ -2889,7 +2899,7 @@
               'aria-selected': null
             });
             option_el.classList.add('ts-cloned');
-            removeClasses(option_el, 'active');
+            removeClasses$1(option_el, 'active');
             // make sure we keep the activeOption in the same group
             if (self.activeOption && self.activeOption.dataset.value == opt_value) {
               if (active_group && active_group.dataset.group === optgroup.toString()) {
@@ -2911,7 +2921,7 @@
       }
       // render optgroup headers & join groups
       html = document.createDocumentFragment();
-      iterate$1(groups_order, group_order => {
+      iterate$2(groups_order, group_order => {
         let group_fragment = group_order.fragment;
         let optgroup = group_order.optgroup;
         if (!group_fragment || !group_fragment.children.length) return;
@@ -2937,7 +2947,7 @@
       if (self.settings.highlight) {
         removeHighlight(dropdown_content);
         if (results.query.length && results.tokens.length) {
-          iterate$1(results.tokens, tok => {
+          iterate$2(results.tokens, tok => {
             highlight(dropdown_content, tok.regex);
           });
         }
@@ -3029,6 +3039,7 @@
         return false;
       }
       data.$order = data.$order || ++self.order;
+      self.order = Math.max(self.order, data.$order); // options parsed from the <select> are numbered separately
       data.$id = self.inputId + '-opt-' + data.$order;
       self.options[key] = data;
       self.isDropdownContentStale = true;
@@ -3043,7 +3054,7 @@
      *
      */
     addOptions(data, user_created = false) {
-      iterate$1(data, dat => {
+      iterate$2(data, dat => {
         this.addOption(dat, user_created);
       });
     }
@@ -3062,6 +3073,7 @@
       var key = hash_key(data[this.settings.optgroupValueField]);
       if (key === null) return false;
       data.$order = data.$order || ++this.order;
+      this.order = Math.max(this.order, data.$order);
       this.optgroups[key] = data;
       return key;
     }
@@ -3139,7 +3151,7 @@
           self.items.splice(index_item, 1, value_new);
         }
         item_new = self._render('item', data);
-        if (item.classList.contains('active')) addClasses$1(item_new, 'active');
+        if (item.classList.contains('active')) addClasses$2(item_new, 'active');
         replaceNode(item, item_new);
       }
       // we might have updated the sortField
@@ -3168,7 +3180,7 @@
       this.userOptions = {};
       this.clearCache();
       const selected = {};
-      iterate$1(this.options, (option, key) => {
+      iterate$2(this.options, (option, key) => {
         if (boundFilter(option, key)) {
           selected[key] = option;
         }
@@ -3340,12 +3352,12 @@
       if (!item) return;
       var i, idx;
       const value = item.dataset.value;
-      i = nodeIndex(item);
+      i = nodeIndex(item, '.item');
       item.remove();
       if (item.classList.contains('active')) {
         idx = self.activeItems.indexOf(item);
         self.activeItems.splice(idx, 1);
-        removeClasses(item, 'active');
+        removeClasses$1(item, 'active');
       }
       self.items.splice(i, 1);
       self.isDropdownContentStale = true;
@@ -3496,11 +3508,11 @@
         const has_selected = self.input.querySelectorAll('option:checked').length;
         function AddSelected(option_el, value, label) {
           if (!option_el) {
-            option_el = getDom$1('<option value="' + escape_html(value) + '">' + escape_html(label) + '</option>');
+            option_el = getDom$2('<option value="' + escape_html(value) + '">' + escape_html(label) + '</option>');
           }
-          // don't move empty option from top of list
-          // fixes bug in firefox https://bugzilla.mozilla.org/show_bug.cgi?id=1725293
-          if (option_el != empty_option) {
+          if (!value) {
+            self.input.prepend(option_el);
+          } else {
             self.input.append(option_el);
           }
           selected.push(option_el);
@@ -3618,7 +3630,7 @@
       var self = this;
       if (!self.items.length) return;
       var items = self.controlChildren();
-      iterate$1(items, item => {
+      iterate$2(items, item => {
         self.removeItem(item, true);
       });
       self.inputState();
@@ -3654,7 +3666,7 @@
         if (direction > 0) {
           caret++;
         }
-        iterate$1(self.activeItems, item => rm_items.push(item));
+        iterate$2(self.activeItems, item => rm_items.push(item));
       } else if ((self.isFocused || self.settings.mode === 'single') && self.items.length) {
         const items = self.controlChildren();
         let rm_item;
@@ -3670,7 +3682,7 @@
       if (!self.shouldDelete(rm_items, e)) {
         return false;
       }
-      preventDefault$1(e, true);
+      preventDefault$2(e, true);
       // perform removal
       if (typeof caret !== 'undefined') {
         self.setCaret(caret);
@@ -3828,7 +3840,7 @@
       self.dropdown.remove();
       self.input.innerHTML = revertSettings.innerHTML;
       self.input.tabIndex = revertSettings.tabIndex;
-      removeClasses(self.input, 'tomselected', 'ts-hidden-accessible');
+      removeClasses$1(self.input, 'tomselected', 'ts-hidden-accessible');
       self._destroy();
       delete self.input.tomselect;
     }
@@ -3848,7 +3860,7 @@
       if (!html) {
         return null;
       }
-      html = getDom$1(html);
+      html = getDom$2(html);
       // add mandatory attributes
       if (templateName === 'option' || templateName === 'option_create') {
         if (data[self.settings.disabledField]) {
@@ -3878,12 +3890,12 @@
         });
         // make sure we have some classes if a template is overwritten
         if (templateName === 'item') {
-          addClasses$1(html, self.settings.itemClass);
+          addClasses$2(html, self.settings.itemClass);
           setAttr(html, {
             'data-ts-item': ''
           });
         } else {
-          addClasses$1(html, self.settings.optionClass);
+          addClasses$2(html, self.settings.optionClass);
           setAttr(html, {
             role: 'option',
             id: data.$id
@@ -3913,7 +3925,7 @@
      *
      */
     clearCache() {
-      iterate$1(this.options, option => {
+      iterate$2(this.options, option => {
         if (option.$div) {
           option.$div.remove();
           delete option.$div;
@@ -3986,14 +3998,14 @@
       style.appendChild(document.createTextNode(css));
     }
   }
-  var css_248z = "/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */\n@layer properties{@supports ((-webkit-hyphens:none) and (not (margin-trim:inline))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after,::backdrop{--tw-border-style:solid;--tw-leading:initial;--tw-shadow:0 0 #0000;--tw-shadow-color:initial;--tw-shadow-alpha:100%;--tw-inset-shadow:0 0 #0000;--tw-inset-shadow-color:initial;--tw-inset-shadow-alpha:100%;--tw-ring-color:initial;--tw-ring-shadow:0 0 #0000;--tw-inset-ring-color:initial;--tw-inset-ring-shadow:0 0 #0000;--tw-ring-inset:initial;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-offset-shadow:0 0 #0000;--tw-font-weight:initial;--tw-content:\"\"}}}@layer components{.ts-control{z-index:1;box-sizing:border-box;width:100%;box-shadow:none;border:1px solid #d0d0d0;border-radius:3px;flex-wrap:wrap;padding:8px;display:flex;position:relative;overflow:hidden}.ts-wrapper.multi.has-items .ts-control{padding:6px 8px 3px}.full .ts-control{background-color:#fff}.disabled .ts-control,.disabled .ts-control *{cursor:default!important}.focus .ts-control{box-shadow:none}.ts-control>*{vertical-align:baseline;display:inline-block}.ts-wrapper.multi .ts-control>div{cursor:pointer;color:#303030;background:#f2f2f2;border:0 solid #d0d0d0;margin:0 3px 3px 0;padding:2px 6px;overflow:auto}.ts-wrapper.multi .ts-control>div.active{color:#303030;background:#e8e8e8;border:0 solid #cacaca}.ts-wrapper.multi.disabled .ts-control>div,.ts-wrapper.multi.disabled .ts-control>div.active{color:#7d7d7d;background:#fff;border:0 solid #fff}.ts-control>input{flex:auto;min-width:7rem;text-indent:0!important;max-width:100%!important;min-height:0!important;max-height:none!important;line-height:inherit!important;-webkit-user-select:auto!important;-moz-user-select:auto!important;user-select:auto!important;box-shadow:none!important;background:0 0!important;border:0!important;margin:0!important;padding:0!important;display:inline-block!important}.ts-control>input::-ms-clear{display:none}.ts-control>input:focus{outline:none!important}.has-items .ts-control>input{margin:0 4px!important}.ts-control.rtl{text-align:right}.ts-control.rtl.single .ts-control:after{left:15px;right:auto}.ts-control.rtl .ts-control>input{margin:0 4px 0 -2px!important}.disabled .ts-control{opacity:.5;background-color:#fafafa}.input-hidden .ts-control>input{opacity:0;position:absolute;left:-10000px}.ts-dropdown{z-index:10;box-sizing:border-box;background:#fff;border:1px solid #d0d0d0;border-top:0;border-radius:0 0 3px 3px;width:100%;margin:.25rem 0 0;position:absolute;top:100%;left:0;box-shadow:0 1px 3px #0000001a}.ts-dropdown [data-selectable]{cursor:pointer;overflow:hidden}.ts-dropdown [data-selectable] .highlight{background:#7da8d033;border-radius:1px}.ts-dropdown .option,.ts-dropdown .optgroup-header,.ts-dropdown .no-results,.ts-dropdown .create{padding:5px 8px}.ts-dropdown .option,.ts-dropdown [data-disabled],.ts-dropdown [data-disabled] [data-selectable].option{cursor:inherit;opacity:.5}.ts-dropdown [data-selectable].option{opacity:1;cursor:pointer}.ts-dropdown .optgroup:first-child .optgroup-header{border-top:0}.ts-dropdown .optgroup-header{color:#303030;cursor:default;background:#fff}.ts-dropdown .active{color:#495c68;background-color:#f5fafd}.ts-dropdown .active.create{color:#495c68}.ts-dropdown .create{color:#30303080}.ts-dropdown .spinner{width:30px;height:30px;margin:5px 8px;display:inline-block}.ts-dropdown .spinner:after{content:\" \";border:5px solid #d0d0d0;border-color:#d0d0d0 #0000;border-radius:50%;width:24px;height:24px;margin:3px;animation:1.2s linear infinite lds-dual-ring;display:block}@keyframes lds-dual-ring{0%{transform:rotate(0)}to{transform:rotate(360deg)}}.ts-dropdown-content{scroll-behavior:smooth;max-height:200px;overflow:hidden auto}.ts-wrapper.plugin-drag_drop .ts-dragging{color:#0000!important}.ts-wrapper.plugin-drag_drop .ts-dragging>*{visibility:hidden!important}.plugin-checkbox_options:not(.rtl) .option input{margin-right:.5rem}.plugin-checkbox_options.rtl .option input{margin-left:.5rem}.plugin-clear_button{--ts-pr-clear-button:1em}.plugin-clear_button .clear-button{opacity:0;cursor:pointer;transition:opacity .5s;position:absolute;top:50%;right:2px;transform:translateY(-50%);background:0 0!important;margin-right:0!important}.plugin-clear_button.form-select .clear-button,.plugin-clear_button.single .clear-button{right:max(var(--ts-pr-caret), 8px)}.plugin-clear_button.focus.has-items .clear-button,.plugin-clear_button:not(.disabled):hover.has-items .clear-button{opacity:1}.ts-wrapper .dropdown-header{background:color-mix(#fff, #d0d0d0, 85%);border-bottom:1px solid #d0d0d0;border-radius:3px 3px 0 0;padding:10px 8px;position:relative}.ts-wrapper .dropdown-header-close{color:#303030;opacity:.4;margin-top:-12px;line-height:20px;position:absolute;top:50%;right:8px;font-size:20px!important}.ts-wrapper .dropdown-header-close:hover{color:#000}.plugin-dropdown_input.focus.dropdown-active .ts-control{box-shadow:none;border:1px solid #d0d0d0}.plugin-dropdown_input .dropdown-input{box-shadow:none;background:0 0;border:0 solid #d0d0d0;border-bottom-width:1px;width:100%;padding:8px;display:block}.plugin-dropdown_input .items-placeholder{width:100%;box-shadow:none!important;border:0!important}.plugin-dropdown_input.has-items .items-placeholder,.plugin-dropdown_input.dropdown-active .items-placeholder{display:none!important}.ts-wrapper.plugin-input_autogrow.has-items .ts-control>input{min-width:0}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input{flex:none;min-width:4px}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input::-moz-placeholder{color:#0000}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input::placeholder{color:#0000}.ts-dropdown.plugin-optgroup_columns .ts-dropdown-content{display:flex}.ts-dropdown.plugin-optgroup_columns .optgroup{border-top:0;border-right:1px solid #f2f2f2;flex-grow:1;flex-basis:0;min-width:0}.ts-dropdown.plugin-optgroup_columns .optgroup:last-child{border-right:0}.ts-dropdown.plugin-optgroup_columns .optgroup:before{display:none}.ts-dropdown.plugin-optgroup_columns .optgroup-header{border-top:0}.ts-wrapper.plugin-remove_button .item{align-items:center;display:inline-flex}.ts-wrapper.plugin-remove_button .item .remove{color:inherit;vertical-align:middle;box-sizing:border-box;border-radius:0 2px 2px 0;padding:0 6px;text-decoration:none;display:inline-block}.ts-wrapper.plugin-remove_button .item .remove:hover{background:#0000000d}.ts-wrapper.plugin-remove_button.disabled .item .remove:hover{background:0 0}.ts-wrapper.plugin-remove_button .remove-single{font-size:23px;position:absolute;top:0;right:0}.ts-wrapper.plugin-remove_button:not(.rtl) .item{padding-right:0!important}.ts-wrapper.plugin-remove_button:not(.rtl) .item .remove{border-left:1px solid #d0d0d0;margin-left:6px}.ts-wrapper.plugin-remove_button:not(.rtl) .item.active .remove{border-left-color:#cacaca}.ts-wrapper.plugin-remove_button:not(.rtl).disabled .item .remove{border-left-color:#fff}.ts-wrapper.plugin-remove_button.rtl .item{padding-left:0!important}.ts-wrapper.plugin-remove_button.rtl .item .remove{border-right:1px solid #d0d0d0;margin-right:6px}.ts-wrapper.plugin-remove_button.rtl .item.active .remove{border-right-color:#cacaca}.ts-wrapper.plugin-remove_button.rtl.disabled .item .remove{border-right-color:#fff}:root{--ts-pr-clear-button:0px;--ts-pr-caret:0px;--ts-pr-min:.75rem}.ts-wrapper.single .ts-control,.ts-wrapper.single .ts-control input{cursor:pointer}.ts-control:not(.rtl){padding-right:max(var(--ts-pr-min), var(--ts-pr-clear-button) + var(--ts-pr-caret))!important}.ts-control.rtl{padding-left:max(var(--ts-pr-min), var(--ts-pr-clear-button) + var(--ts-pr-caret))!important}.ts-wrapper{position:relative}.ts-dropdown,.ts-control,.ts-control input{color:#303030;font-family:inherit;font-size:13px;line-height:18px}.ts-control,.ts-wrapper.single.input-active .ts-control{cursor:text;background:#fff}.ts-hidden-accessible{clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;width:1px!important;padding:0!important;position:absolute!important;overflow:hidden!important}.ts-wrapper{text-align:start}.ts-wrapper .ts-control{min-height:calc(var(--sp-spacing,.25rem) * 10);max-width:100%;min-width:calc(var(--sp-spacing,.25rem) * 64);border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));background-color:var(--sp-color-secondary,var(--color-background-secondary));padding-inline:calc(var(--sp-spacing,.25rem) * 3);padding-block:calc(var(--sp-spacing,.25rem) * 1.5);--tw-leading:var(--sp-leading-normal,1.5);line-height:var(--sp-leading-normal,1.5);color:var(--sp-text-color-primary,var(--color-text-primary));--tw-shadow:0 0 #0000;box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);overflow:inherit;border-radius:.25rem}.ts-wrapper.single .ts-control{padding-inline-end:calc(var(--sp-spacing,.25rem) * 7)}.ts-wrapper.single.input-active .ts-control{background-color:var(--sp-color-secondary,var(--color-background-secondary))}.ts-wrapper.focus .ts-control{--tw-shadow:0 0 #0000;--tw-ring-shadow:var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--sp-color-primary-200,var(--color-primary-200))}.ts-wrapper.dropdown-active .ts-control:before{background-color:#0000}.ts-wrapper .ts-control>*{display:inline}.ts-wrapper .ts-control>input{height:calc(var(--sp-spacing,.25rem) * 6);width:auto;min-width:0;margin:0!important}.ts-dropdown,.ts-control,.ts-control input{color:var(--sp-text-color-primary,var(--color-text-primary));font-size:inherit}.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,.ts-wrapper.single.input-active .ts-control{background-position:right .125rem center;background-repeat:no-repeat;background-size:1.5rem}:is(.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,.ts-wrapper.single.input-active .ts-control):where(:dir(rtl),[dir=rtl],[dir=rtl] *){background-position:.125rem}.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,.ts-wrapper.single.input-active .ts-control{background-image:url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23a0aec0'%3e%3cpath d='M15.3 9.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 1.4-1.4l3.3 3.29 3.3-3.3z'/%3e%3c/svg%3e\")}.ts-wrapper.single .ts-control:after{display:none}.ts-wrapper.multi.has-items .ts-control{padding-inline:calc(var(--sp-spacing,.25rem) * 2);padding-top:calc(var(--sp-spacing,.25rem) * 1.5);padding-bottom:calc(var(--sp-spacing,.25rem) * .5)}.ts-wrapper.multi .ts-control>div{margin-inline-start:0;margin-inline-end:var(--sp-spacing,.25rem);margin-top:0;margin-bottom:var(--sp-spacing,.25rem);border-radius:var(--sp-radius-sm,.25rem);padding-inline:calc(var(--sp-spacing,.25rem) * 2);white-space:nowrap;padding-block:0;overflow:hidden}.ts-wrapper.multi .ts-control>div,.ts-wrapper.multi .ts-control>div.active{background-color:var(--sp-color-tertiary,var(--color-background-tertiary));color:var(--sp-text-color-primary,var(--color-text-primary));display:inline-block}.sp-selectize-inline-block .ts-wrapper{display:block}@media (min-width:640px){.sp-selectize-inline-block .ts-wrapper{min-width:calc(var(--sp-spacing,.25rem) * 64);vertical-align:middle;display:inline-block}}.ts-wrapper.sp\\:rounded-e-none .ts-control{border-start-end-radius:0;border-end-end-radius:0}.ts-dropdown{z-index:10001;border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));background-color:var(--sp-color-primary,var(--color-background-primary));color:var(--sp-text-color-primary,var(--color-text-primary));--tw-shadow:0 0 #0000;box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);border-radius:.25rem}.ts-dropdown .ts-dropdown-content{border-radius:.25rem}.ts-dropdown .option.active,.ts-dropdown .active{background-color:var(--sp-color-secondary,var(--color-background-secondary));color:var(--sp-text-color-primary,var(--color-text-primary))}.ts-dropdown .optgroup-header{--tw-font-weight:var(--sp-font-weight-bold,700);font-weight:var(--sp-font-weight-bold,700);color:var(--sp-text-color-primary,var(--color-text-primary));background-color:#0000}.ts-dropdown .optgroup-header,.ts-dropdown .option,.ts-dropdown [data-selectable]{padding-inline:calc(var(--sp-spacing,.25rem) * 3);padding-block:calc(var(--sp-spacing,.25rem) * 1.5)}.ts-dropdown .option,.ts-dropdown [data-selectable]{cursor:pointer}.ts-dropdown .create,.ts-dropdown .active.create{color:var(--sp-text-color-secondary,var(--color-text-secondary))}.ts-wrapper.loading .ts-control:before{z-index:50;font-family:var(--sp-font-icon,\"Font Awesome 7 Free\");font-size:var(--sp-text-base,1rem);line-height:var(--tw-leading,var(--sp-text-base--line-height,calc(1.5 / 1)));--tw-font-weight:var(--sp-font-weight-bold,700);font-weight:var(--sp-font-weight-bold,700);color:var(--sp-text-color-secondary,var(--color-text-secondary));--tw-content:\"\";content:var(--tw-content);inset-inline-end:calc(var(--sp-spacing,.25rem) * 3);animation:2s linear infinite fa-spin;position:absolute;top:.375rem}.ts-wrapper.single.loading.has-items .ts-control:before,.ts-wrapper.single.loading.plugin-virtual_scroll .ts-control:before,.ts-wrapper.single.loading.input-active .ts-control:before{inset-inline-end:calc(var(--sp-spacing,.25rem) * 7)}.ts-wrapper.loading.dropdown-active .ts-control:before{inset-inline-start:auto;height:auto;bottom:auto}.ts-wrapper.disabled .ts-control{opacity:.5}.ts-wrapper.plugin-remove_button:not(.rtl) .item .remove{border-left-style:var(--tw-border-style);border-left-width:0;margin-left:0}.ts-wrapper.plugin-remove_button.rtl .item .remove{border-right-style:var(--tw-border-style);border-right-width:0;margin-right:0}.ts-wrapper.plugin-remove_button .item .remove,.ts-wrapper.plugin-remove_button .item.active .remove{height:100%;font-size:var(--sp-text-sm,.875rem);line-height:var(--tw-leading,var(--sp-text-sm--line-height,calc(1.25 / .875)));inset-inline-end:calc(var(--sp-spacing,.25rem) * 0);right:auto}.ts-wrapper.plugin-remove_button [data-value] .remove,.ts-wrapper.plugin-remove_button [data-value].active .remove{height:100%;font-size:var(--sp-text-sm,.875rem);line-height:var(--tw-leading,var(--sp-text-sm--line-height,calc(1.25 / .875)))}.ts-wrapper.plugin-remove_button [data-value] .remove:hover{opacity:.75;background-color:#0000}.ts-wrapper.plugin-remove_button .item[style*=color] .remove{color:inherit!important}.ts-wrapper.plugin-remove_button .item.unremovable{padding-inline-end:calc(var(--sp-spacing,.25rem) * 2)!important}.ts-wrapper.plugin-remove_button .item.unremovable .remove{display:none}}@property --tw-border-style{syntax:\"*\";inherits:false;initial-value:solid}@property --tw-leading{syntax:\"*\";inherits:false}@property --tw-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-shadow-color{syntax:\"*\";inherits:false}@property --tw-shadow-alpha{syntax:\"<percentage>\";inherits:false;initial-value:100%}@property --tw-inset-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-inset-shadow-color{syntax:\"*\";inherits:false}@property --tw-inset-shadow-alpha{syntax:\"<percentage>\";inherits:false;initial-value:100%}@property --tw-ring-color{syntax:\"*\";inherits:false}@property --tw-ring-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-inset-ring-color{syntax:\"*\";inherits:false}@property --tw-inset-ring-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-ring-inset{syntax:\"*\";inherits:false}@property --tw-ring-offset-width{syntax:\"<length>\";inherits:false;initial-value:0}@property --tw-ring-offset-color{syntax:\"*\";inherits:false;initial-value:#fff}@property --tw-ring-offset-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-font-weight{syntax:\"*\";inherits:false}@property --tw-content{syntax:\"*\";inherits:false;initial-value:\"\"}\n";
+  var css_248z = "/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */\n@layer properties{@supports ((-webkit-hyphens:none) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after,::backdrop{--tw-border-style:solid;--tw-leading:initial;--tw-shadow:0 0 #0000;--tw-shadow-color:initial;--tw-shadow-alpha:100%;--tw-inset-shadow:0 0 #0000;--tw-inset-shadow-color:initial;--tw-inset-shadow-alpha:100%;--tw-ring-color:initial;--tw-ring-shadow:0 0 #0000;--tw-inset-ring-color:initial;--tw-inset-ring-shadow:0 0 #0000;--tw-ring-inset:initial;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-offset-shadow:0 0 #0000;--tw-font-weight:initial;--tw-content:\"\"}}}@layer components{.ts-control{z-index:1;box-sizing:border-box;width:100%;box-shadow:none;border:1px solid #d0d0d0;border-radius:3px;flex-wrap:wrap;padding:8px;display:flex;position:relative;overflow:hidden}.ts-wrapper.multi.has-items .ts-control{padding:6px 8px 3px}.full .ts-control{background-color:#fff}.disabled .ts-control,.disabled .ts-control *{cursor:default!important}.focus .ts-control{box-shadow:none}.ts-control>*{vertical-align:baseline;display:inline-block}.ts-wrapper.multi .ts-control>div{cursor:pointer;color:#303030;background:#f2f2f2;border:0 solid #d0d0d0;margin:0 3px 3px 0;padding:2px 6px;overflow:auto}.ts-wrapper.multi .ts-control>div.active{color:#303030;background:#e8e8e8;border:0 solid #cacaca}.ts-wrapper.multi.disabled .ts-control>div,.ts-wrapper.multi.disabled .ts-control>div.active{color:#7d7d7d;background:#fff;border:0 solid #fff}.ts-control>input{flex:auto;min-width:7rem;text-indent:0!important;max-width:100%!important;min-height:0!important;max-height:none!important;line-height:inherit!important;-webkit-user-select:auto!important;-moz-user-select:auto!important;user-select:auto!important;box-shadow:none!important;background:0 0!important;border:0!important;margin:0!important;padding:0!important;display:inline-block!important}.ts-control>input::-ms-clear{display:none}.ts-control>input:focus{outline:none!important}.has-items .ts-control>input{margin:0 4px!important}.ts-control.rtl{text-align:right}.ts-control.rtl.single .ts-control:after{left:15px;right:auto}.ts-control.rtl .ts-control>input{margin:0 4px 0 -2px!important}.disabled .ts-control{opacity:.5;background-color:#fafafa}.input-hidden .ts-control>input{opacity:0;position:absolute;left:-10000px}.ts-dropdown{z-index:10;box-sizing:border-box;background:#fff;border:1px solid #d0d0d0;border-top:0;border-radius:0 0 3px 3px;width:100%;margin:.25rem 0 0;position:absolute;top:100%;left:0;box-shadow:0 1px 3px #0000001a}.ts-dropdown [data-selectable]{cursor:pointer;overflow:hidden}.ts-dropdown [data-selectable] .highlight{background:#7da8d033;border-radius:1px}.ts-dropdown .option,.ts-dropdown .optgroup-header,.ts-dropdown .no-results,.ts-dropdown .create{padding:5px 8px}.ts-dropdown .option,.ts-dropdown [data-disabled],.ts-dropdown [data-disabled] [data-selectable].option{cursor:inherit;opacity:.5}.ts-dropdown [data-selectable].option{opacity:1;cursor:pointer}.ts-dropdown .optgroup:first-child .optgroup-header{border-top:0}.ts-dropdown .optgroup-header{color:#303030;cursor:default;background:#fff}.ts-dropdown .active{color:#495c68;background-color:#f5fafd}.ts-dropdown .active.create{color:#495c68}.ts-dropdown .create{color:#30303080}.ts-dropdown .spinner{width:30px;height:30px;margin:5px 8px;display:inline-block}.ts-dropdown .spinner:after{content:\" \";border:5px solid #d0d0d0;border-color:#d0d0d0 #0000;border-radius:50%;width:24px;height:24px;margin:3px;animation:1.2s linear infinite lds-dual-ring;display:block}@keyframes lds-dual-ring{0%{transform:rotate(0)}to{transform:rotate(360deg)}}.ts-dropdown-content{scroll-behavior:smooth;max-height:200px;overflow:hidden auto}.ts-wrapper.plugin-drag_drop .ts-dragging{color:#0000!important}.ts-wrapper.plugin-drag_drop .ts-dragging>*{visibility:hidden!important}.plugin-checkbox_options:not(.rtl) .option input{margin-right:.5rem}.plugin-checkbox_options.rtl .option input{margin-left:.5rem}.plugin-clear_button{--ts-pr-clear-button:1em}.plugin-clear_button .clear-button{opacity:0;pointer-events:none;cursor:pointer;transition:opacity .5s;position:absolute;top:50%;right:2px;transform:translateY(-50%);background:0 0!important;margin-right:0!important}.plugin-clear_button.form-select .clear-button,.plugin-clear_button.single .clear-button{right:max(var(--ts-pr-caret), 8px)}.plugin-clear_button.focus.has-items .clear-button,.plugin-clear_button:not(.disabled):hover.has-items .clear-button{opacity:1;pointer-events:auto}.ts-wrapper .dropdown-header{background:color-mix(#fff, #d0d0d0, 85%);border-bottom:1px solid #d0d0d0;border-radius:3px 3px 0 0;padding:10px 8px;position:relative}.ts-wrapper .dropdown-header-close{color:#303030;opacity:.4;margin-top:-12px;line-height:20px;position:absolute;top:50%;right:8px;font-size:20px!important}.ts-wrapper .dropdown-header-close:hover{color:#000}.plugin-dropdown_input.focus.dropdown-active .ts-control{box-shadow:none;border:1px solid #d0d0d0}.plugin-dropdown_input .dropdown-input{box-shadow:none;background:0 0;border:0 solid #d0d0d0;border-bottom-width:1px;width:100%;padding:8px;display:block}.plugin-dropdown_input .items-placeholder{width:100%;box-shadow:none!important;border:0!important}.plugin-dropdown_input.has-items .items-placeholder,.plugin-dropdown_input.dropdown-active .items-placeholder{display:none!important}.ts-wrapper.plugin-input_autogrow.has-items .ts-control>input{min-width:0}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input{flex:none;min-width:4px}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input::-moz-placeholder{color:#0000}.ts-wrapper.plugin-input_autogrow.has-items.focus .ts-control>input::placeholder{color:#0000}.ts-dropdown.plugin-optgroup_columns .ts-dropdown-content{display:flex}.ts-dropdown.plugin-optgroup_columns .optgroup{border-top:0;border-right:1px solid #f2f2f2;flex-grow:1;flex-basis:0;min-width:0}.ts-dropdown.plugin-optgroup_columns .optgroup:last-child{border-right:0}.ts-dropdown.plugin-optgroup_columns .optgroup:before{display:none}.ts-dropdown.plugin-optgroup_columns .optgroup-header{border-top:0}.ts-wrapper.plugin-remove_button .item{align-items:center;display:inline-flex}.ts-wrapper.plugin-remove_button .item .remove{color:inherit;vertical-align:middle;box-sizing:border-box;border-radius:0 2px 2px 0;padding:0 6px;text-decoration:none;display:inline-block}.ts-wrapper.plugin-remove_button .item .remove:hover{background:#0000000d}.ts-wrapper.plugin-remove_button.disabled .item .remove:hover{background:0 0}.ts-wrapper.plugin-remove_button .remove-single{font-size:23px;position:absolute;top:0;right:0}.ts-wrapper.plugin-remove_button:not(.rtl) .item{padding-right:0!important}.ts-wrapper.plugin-remove_button:not(.rtl) .item .remove{border-left:1px solid #d0d0d0;margin-left:6px}.ts-wrapper.plugin-remove_button:not(.rtl) .item.active .remove{border-left-color:#cacaca}.ts-wrapper.plugin-remove_button:not(.rtl).disabled .item .remove{border-left-color:#fff}.ts-wrapper.plugin-remove_button.rtl .item{padding-left:0!important}.ts-wrapper.plugin-remove_button.rtl .item .remove{border-right:1px solid #d0d0d0;margin-right:6px}.ts-wrapper.plugin-remove_button.rtl .item.active .remove{border-right-color:#cacaca}.ts-wrapper.plugin-remove_button.rtl.disabled .item .remove{border-right-color:#fff}:root{--ts-pr-clear-button:0px;--ts-pr-caret:0px;--ts-pr-min:.75rem}.ts-wrapper.single .ts-control,.ts-wrapper.single .ts-control input{cursor:pointer}.ts-control:not(.rtl){padding-right:max(var(--ts-pr-min), var(--ts-pr-clear-button) + var(--ts-pr-caret))!important}.ts-control.rtl{padding-left:max(var(--ts-pr-min), var(--ts-pr-clear-button) + var(--ts-pr-caret))!important}.ts-wrapper{position:relative}.ts-dropdown,.ts-control,.ts-control input{color:#303030;font-family:inherit;font-size:13px;line-height:18px}.ts-control,.ts-wrapper.single.input-active .ts-control{cursor:text;background:#fff}.ts-hidden-accessible{clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;width:1px!important;padding:0!important;position:absolute!important;overflow:hidden!important}.ts-wrapper{text-align:start}.ts-wrapper .ts-control{min-height:calc(var(--sp-spacing,.25rem) * 10);max-width:100%;min-width:calc(var(--sp-spacing,.25rem) * 64);border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));background-color:var(--sp-color-secondary,var(--color-background-secondary));padding-inline:calc(var(--sp-spacing,.25rem) * 3);padding-block:calc(var(--sp-spacing,.25rem) * 1.5);--tw-leading:var(--sp-leading-normal,1.5);line-height:var(--sp-leading-normal,1.5);color:var(--sp-text-color-primary,var(--color-text-primary));--tw-shadow:0 0 #0000;box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);overflow:inherit;border-radius:.25rem}.ts-wrapper.single .ts-control{padding-inline-end:calc(var(--sp-spacing,.25rem) * 7)}.ts-wrapper.single:not(.rtl) .ts-control{--ts-pr-caret:calc(var(--sp-spacing,.25rem) * 7)}.ts-wrapper.single.input-active .ts-control{background-color:var(--sp-color-secondary,var(--color-background-secondary))}.ts-wrapper.focus .ts-control{--tw-shadow:0 0 #0000;--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--sp-color-primary-200,var(--color-primary-200))}.ts-wrapper.dropdown-active .ts-control:before{background-color:#0000}.ts-wrapper .ts-control>*{display:inline}.ts-wrapper .ts-control>input{height:calc(var(--sp-spacing,.25rem) * 6);width:auto;min-width:0;margin:0!important}.ts-dropdown,.ts-control,.ts-control input{color:var(--sp-text-color-primary,var(--color-text-primary));font-size:inherit}.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single .ts-control,.ts-wrapper.single.input-active .ts-control{background-position:right .125rem center;background-repeat:no-repeat;background-size:1.5rem}:is(.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single .ts-control,.ts-wrapper.single.input-active .ts-control):where(:dir(rtl),[dir=rtl],[dir=rtl] *){background-position:.125rem}.ts-wrapper.single.has-items .ts-control,.ts-wrapper.single.plugin-virtual_scroll .ts-control,div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single .ts-control,.ts-wrapper.single.input-active .ts-control{background-image:url(\"data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23a0aec0'%3e%3cpath d='M15.3 9.3a1 1 0 0 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 1.4-1.4l3.3 3.29 3.3-3.3z'/%3e%3c/svg%3e\")}.ts-wrapper.single .ts-control:after{display:none}.ts-wrapper.multi.has-items .ts-control{padding-inline:calc(var(--sp-spacing,.25rem) * 2);padding-top:calc(var(--sp-spacing,.25rem) * 1.5);padding-bottom:calc(var(--sp-spacing,.25rem) * .5)}.ts-wrapper.multi .ts-control>div{margin-inline-start:0;margin-inline-end:var(--sp-spacing,.25rem);margin-top:0;margin-bottom:var(--sp-spacing,.25rem);border-radius:var(--sp-radius-sm,.25rem);padding-inline:calc(var(--sp-spacing,.25rem) * 2);white-space:nowrap;padding-block:0;overflow:hidden}.ts-wrapper.multi .ts-control>div,.ts-wrapper.multi .ts-control>div.active{background-color:var(--sp-color-tertiary,var(--color-background-tertiary));color:var(--sp-text-color-primary,var(--color-text-primary));display:inline-block}.sp-selectize-inline-block .ts-wrapper{display:block}@media (min-width:640px){.sp-selectize-inline-block .ts-wrapper{min-width:calc(var(--sp-spacing,.25rem) * 64);vertical-align:middle;display:inline-block}}.ts-wrapper.sp\\:rounded-e-none .ts-control{border-start-end-radius:0;border-end-end-radius:0}.ts-dropdown{z-index:10001;border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));background-color:var(--sp-color-primary,var(--color-background-primary));color:var(--sp-text-color-primary,var(--color-text-primary));--tw-shadow:0 0 #0000;box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);border-radius:.25rem}.ts-dropdown .ts-dropdown-content{border-radius:.25rem}.ts-dropdown .option.active,.ts-dropdown .active{background-color:var(--sp-color-secondary,var(--color-background-secondary));color:var(--sp-text-color-primary,var(--color-text-primary))}.ts-dropdown .optgroup-header{--tw-font-weight:var(--sp-font-weight-bold,700);font-weight:var(--sp-font-weight-bold,700);color:var(--sp-text-color-primary,var(--color-text-primary));background-color:#0000}.ts-dropdown .optgroup-header,.ts-dropdown .option,.ts-dropdown [data-selectable]{padding-inline:calc(var(--sp-spacing,.25rem) * 3);padding-block:calc(var(--sp-spacing,.25rem) * 1.5)}.ts-dropdown .option,.ts-dropdown [data-selectable]{cursor:pointer}.ts-dropdown .create,.ts-dropdown .active.create{color:var(--sp-text-color-secondary,var(--color-text-secondary))}.ts-wrapper.loading .ts-control:before{z-index:50;font-family:var(--sp-font-icon,\"Font Awesome 7 Free\");font-size:var(--sp-text-base,1rem);line-height:var(--tw-leading,var(--sp-text-base--line-height,calc(1.5 / 1)));--tw-font-weight:var(--sp-font-weight-bold,700);font-weight:var(--sp-font-weight-bold,700);color:var(--sp-text-color-secondary,var(--color-text-secondary));--tw-content:\"\";content:var(--tw-content);inset-inline-end:calc(var(--sp-spacing,.25rem) * 3);animation:2s linear infinite fa-spin;position:absolute;top:.375rem}.ts-wrapper.single.loading.has-items .ts-control:before,.ts-wrapper.single.loading.plugin-virtual_scroll .ts-control:before,.ts-wrapper.single.loading.input-active .ts-control:before{inset-inline-end:calc(var(--sp-spacing,.25rem) * 7)}.ts-wrapper.loading.dropdown-active .ts-control:before{inset-inline-start:auto;height:auto;bottom:auto}.ts-wrapper.disabled .ts-control{opacity:.5}.ts-wrapper.plugin-remove_button:not(.rtl) .item .remove{border-left-style:var(--tw-border-style);border-left-width:0;margin-left:0}.ts-wrapper.plugin-remove_button.rtl .item .remove{border-right-style:var(--tw-border-style);border-right-width:0;margin-right:0}.ts-wrapper.plugin-remove_button .item .remove,.ts-wrapper.plugin-remove_button .item.active .remove{height:100%;font-size:var(--sp-text-sm,.875rem);line-height:var(--tw-leading,var(--sp-text-sm--line-height,calc(1.25 / .875)));inset-inline-end:calc(var(--sp-spacing,.25rem) * 0);right:auto}.ts-wrapper.plugin-remove_button [data-value] .remove,.ts-wrapper.plugin-remove_button [data-value].active .remove{height:100%;font-size:var(--sp-text-sm,.875rem);line-height:var(--tw-leading,var(--sp-text-sm--line-height,calc(1.25 / .875)))}.ts-wrapper.plugin-remove_button [data-value] .remove:hover{opacity:.75;background-color:#0000}.ts-wrapper.plugin-remove_button .item[style*=color] .remove{color:inherit!important}.plugin-dropdown_input.focus.dropdown-active .ts-control{border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));--tw-shadow:0 0 #0000;--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--sp-color-primary-200,var(--color-primary-200))}.plugin-dropdown_input .dropdown-input-wrap{padding:var(--sp-spacing,.25rem)}.plugin-dropdown_input .dropdown-input{border-style:var(--tw-border-style);border-width:2px;border-color:var(--sp-color-secondary,var(--color-background-secondary));background-color:var(--sp-color-secondary,var(--color-background-secondary));width:100%;padding-inline:calc(var(--sp-spacing,.25rem) * 2);padding-block:var(--sp-spacing,.25rem);border-radius:.25rem}.plugin-dropdown_input .ts-dropdown .ts-dropdown-content{border-top-left-radius:0;border-top-right-radius:0}.ts-wrapper.plugin-remove_button .item.unremovable{padding-inline-end:calc(var(--sp-spacing,.25rem) * 2)!important}.ts-wrapper.plugin-remove_button .item.unremovable .remove{display:none}}@property --tw-border-style{syntax:\"*\";inherits:false;initial-value:solid}@property --tw-leading{syntax:\"*\";inherits:false}@property --tw-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-shadow-color{syntax:\"*\";inherits:false}@property --tw-shadow-alpha{syntax:\"<percentage>\";inherits:false;initial-value:100%}@property --tw-inset-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-inset-shadow-color{syntax:\"*\";inherits:false}@property --tw-inset-shadow-alpha{syntax:\"<percentage>\";inherits:false;initial-value:100%}@property --tw-ring-color{syntax:\"*\";inherits:false}@property --tw-ring-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-inset-ring-color{syntax:\"*\";inherits:false}@property --tw-inset-ring-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-ring-inset{syntax:\"*\";inherits:false}@property --tw-ring-offset-width{syntax:\"<length>\";inherits:false;initial-value:0}@property --tw-ring-offset-color{syntax:\"*\";inherits:false;initial-value:#fff}@property --tw-ring-offset-shadow{syntax:\"*\";inherits:false;initial-value:0 0 #0000}@property --tw-font-weight{syntax:\"*\";inherits:false}@property --tw-content{syntax:\"*\";inherits:false;initial-value:\"\"}\n";
   styleInject(css_248z);
 
   /**
    * Disable Delete Plugin
    * Prevents backspace from deleting selected items
    */
-  function plugin$5() {
+  function plugin$6() {
     this.hook('instead', 'deleteSelection', () => {
       return false;
     });
@@ -4008,7 +4020,7 @@
    * This plugin detects when load() is called with a function and executes it
    * with a callback that adds options to the control.
    */
-  function plugin$4() {
+  function plugin$5() {
     const original_load = this.load;
     this.hook('instead', 'load', function (arg) {
       const self = this;
@@ -4030,7 +4042,229 @@
   }
 
   /**
-  * Tom Select v2.6.2
+  * Tom Select v2.7.0
+  * Licensed under the Apache License, Version 2.0 (the "License");
+  */
+
+  const KEY_ESC = 27;
+  const KEY_TAB = 9;
+  // ctrl key or apple key for ma
+
+  /**
+   * Converts a scalar to its best string representation
+   * for hash keys and HTML attribute values.
+   *
+   * Transformations:
+   *   'str'     -> 'str'
+   *   null      -> ''
+   *   undefined -> ''
+   *   true      -> '1'
+   *   false     -> '0'
+   *   0         -> '0'
+   *   1         -> '1'
+   *
+   */
+
+  /**
+   * Prevent default
+   *
+   */
+  const preventDefault$1 = (evt, stop = false) => {
+    if (evt) {
+      evt.preventDefault();
+      if (stop) {
+        evt.stopPropagation();
+      }
+    }
+  };
+
+  /**
+   * Add event helper
+   *
+   */
+  const addEvent$1 = (target, type, callback, options) => {
+    target.addEventListener(type, callback, options);
+  };
+
+  /**
+   * Iterates over arrays and hashes.
+   *
+   * ```
+   * iterate(this.items, function(item, id) {
+   *    // invoked for each item
+   * });
+   * ```
+   *
+   */
+  const iterate$1 = (object, callback) => {
+    if (Array.isArray(object)) {
+      object.forEach(callback);
+    } else {
+      for (var key in object) {
+        if (object.hasOwnProperty(key)) {
+          callback(object[key], key);
+        }
+      }
+    }
+  };
+
+  /**
+   * Return a dom element from either a dom query string, jQuery object, a dom element or html string
+   * https://stackoverflow.com/questions/494143/creating-a-new-dom-element-from-an-html-string-using-built-in-dom-methods-or-pro/35385518#35385518
+   *
+   * param query should be {}
+   */
+  const getDom$1 = query => {
+    if (query.jquery) {
+      return query[0];
+    }
+    if (query instanceof HTMLElement) {
+      return query;
+    }
+    if (isHtmlString$1(query)) {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = query.trim(); // Never return a text node of whitespace as the result
+      return tpl.content.firstChild;
+    }
+    return document.querySelector(query);
+  };
+  const isHtmlString$1 = arg => {
+    if (typeof arg === 'string' && arg.indexOf('<') > -1) {
+      return true;
+    }
+    return false;
+  };
+
+  /**
+   * Add css classes
+   *
+   */
+  const addClasses$1 = (elmts, ...classes) => {
+    var norm_classes = classesArray$1(classes);
+    elmts = castAsArray$1(elmts);
+    elmts.map(el => {
+      norm_classes.map(cls => {
+        el.classList.add(cls);
+      });
+    });
+  };
+
+  /**
+   * Return arguments
+   *
+   */
+  const classesArray$1 = args => {
+    var classes = [];
+    iterate$1(args, _classes => {
+      if (typeof _classes === 'string') {
+        _classes = _classes.trim().split(/[\t\n\f\r\s]/);
+      }
+      if (Array.isArray(_classes)) {
+        classes = classes.concat(_classes);
+      }
+    });
+    return classes.filter(Boolean);
+  };
+
+  /**
+   * Create an array from arg if it's not already an array
+   *
+   */
+  const castAsArray$1 = arg => {
+    if (!Array.isArray(arg)) {
+      arg = [arg];
+    }
+    return arg;
+  };
+
+  /**
+   * Plugin: "dropdown_input" (Tom Select)
+   * Copyright (c) contributors
+   *
+   * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this
+   * file except in compliance with the License. You may obtain a copy of the License at:
+   * http://www.apache.org/licenses/LICENSE-2.0
+   *
+   * Unless required by applicable law or agreed to in writing, software distributed under
+   * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
+   * ANY KIND, either express or implied. See the License for the specific language
+   * governing permissions and limitations under the License.
+   *
+   */
+
+  function plugin$4() {
+    const self = this;
+    self.settings.shouldOpen = true; // make sure the input is shown even if there are no options to display in the dropdown
+
+    self.hook('before', 'setup', () => {
+      var _self$input;
+      self.focus_node = self.control;
+      addClasses$1(self.control_input, 'dropdown-input');
+      const div = getDom$1('<div class="dropdown-input-wrap">');
+      div.append(self.control_input);
+      self.dropdown.insertBefore(div, self.dropdown.firstChild);
+
+      // set a placeholder in the select control
+      const placeholder = getDom$1('<input class="items-placeholder" tabindex="-1" />');
+      placeholder.placeholder = self.settings.placeholder || '';
+      self.control.append(placeholder);
+      /**
+       * TomSelect renders a custom control with a focusable <input class="items-placeholder">.
+       * The source <select>'s aria-label is not automatically propagated to that input,
+       * which triggers "Missing form label" accessibility warnings.
+       * This helper copies the label from the <select> onto the generated input.
+       */
+      const label = (_self$input = self.input) == null ? void 0 : _self$input.getAttribute('aria-label');
+      if (!label) return;
+      placeholder.setAttribute('aria-label', label);
+    });
+    self.on('initialize', () => {
+      // set tabIndex on control to -1, otherwise [shift+tab] will put focus right back on control_input
+      self.control_input.addEventListener('keydown', evt => {
+        //addEvent(self.control_input,'keydown' as const,(evt:KeyboardEvent) =>{
+        switch (evt.keyCode) {
+          case KEY_ESC:
+            if (self.isOpen) {
+              preventDefault$1(evt, true);
+              self.close();
+            }
+            self.clearActiveItems();
+            return;
+          case KEY_TAB:
+            self.focus_node.tabIndex = -1;
+            break;
+        }
+        return self.onKeyDown.call(self, evt);
+      });
+      self.on('blur', () => {
+        self.focus_node.tabIndex = self.isDisabled ? -1 : self.tabIndex;
+      });
+
+      // give the control_input focus when the dropdown is open
+      self.on('dropdown_open', () => {
+        self.control_input.focus();
+      });
+
+      // prevent onBlur from closing when focus is on the control_input
+      const orig_onBlur = self.onBlur;
+      self.hook('instead', 'onBlur', evt => {
+        if (evt && evt.relatedTarget == self.control_input) return;
+        return orig_onBlur.call(self);
+      });
+      addEvent$1(self.control_input, 'blur', () => self.onBlur());
+
+      // return focus to control to allow further keyboard input
+      self.hook('before', 'close', () => {
+        if (!self.isOpen) return;
+        self.focus_node.focus({
+          preventScroll: true
+        });
+      });
+    });
+  }
+
+  /**
+  * Tom Select v2.7.0
   * Licensed under the Apache License, Version 2.0 (the "License");
   */
 
@@ -4157,7 +4391,7 @@
   }
 
   /**
-  * Tom Select v2.6.2
+  * Tom Select v2.7.0
   * Licensed under the Apache License, Version 2.0 (the "License");
   */
 
@@ -4197,7 +4431,7 @@
   }
 
   /**
-  * Tom Select v2.6.2
+  * Tom Select v2.7.0
   * Licensed under the Apache License, Version 2.0 (the "License");
   */
 
@@ -4253,6 +4487,20 @@
   };
 
   /**
+   * Remove css classes
+   *
+   */
+  const removeClasses = (elmts, ...classes) => {
+    var norm_classes = classesArray(classes);
+    elmts = castAsArray(elmts);
+    elmts.map(el => {
+      norm_classes.map(cls => {
+        el.classList.remove(cls);
+      });
+    });
+  };
+
+  /**
    * Return arguments
    *
    */
@@ -4300,6 +4548,7 @@
     const orig_canLoad = self.canLoad;
     const orig_clearActiveOption = self.clearActiveOption;
     const orig_loadCallback = self.loadCallback;
+    const orig_load = self.load;
     var pagination = {};
     var dropdown_content;
     var loading_more = false;
@@ -4309,6 +4558,7 @@
     var default_pagination;
     var default_options = [];
     var html_values = [];
+    var preload_requested = false;
     if (!self.settings.shouldLoadMore) {
       // return true if additional results should be loaded
       self.settings.shouldLoadMore = () => {
@@ -4397,13 +4647,34 @@
       return canLoadMore(query);
     });
 
-    // wrap the load
-    self.hook('instead', 'loadCallback', (options, optgroups) => {
+    // handle a load() response, knowing which query the request was originally issued for
+    const loadCallbackForQuery = (query, was_loading_more, options, optgroups) => {
+      loading_more = was_loading_more;
+
+      // The response belongs to a query the user has since changed, so applying it would
+      // overwrite the options displayed for the active query. Discard it, performing only the
+      // loading bookkeeping loadCallback() would otherwise do. Reset the stored pagination for
+      // the abandoned query - the load function may have already advanced it past pages that
+      // were never applied - so a later request for the same query starts from the first page.
+      if (query !== self.lastValue) {
+        self.loading = Math.max(self.loading - 1, 0);
+        if (!self.loading) {
+          removeClasses(self.wrapper, self.settings.loadingClass);
+        }
+        pagination[query] = self.settings.firstUrl.call(self, query);
+
+        // if the discarded response was the preload, allow preload() to run again
+        if (query === '' && !default_values_loaded) {
+          self.wrapper.classList.remove('preloaded');
+        }
+        loading_more = false;
+        return;
+      }
       if (!loading_more) {
         // When searching (non-empty query), keep selected items and HTML default options,
         // but remove preloaded remote options so they don't bleed into search results.
         // For empty query, use clearFilter (keeps default_values + items).
-        const activeFilter = self.lastValue !== '' ? (_option, value) => self.items.indexOf(value) >= 0 || html_values.indexOf(value) >= 0 : clearFilter;
+        const activeFilter = query !== '' ? (_option, value) => self.items.indexOf(value) >= 0 || html_values.indexOf(value) >= 0 : clearFilter;
         self.clearOptions(activeFilter);
       } else if (load_more_opt) {
         const first_option = options[0];
@@ -4414,16 +4685,64 @@
       orig_loadCallback.call(self, options, optgroups);
 
       // After the initial preload (empty query), snapshot default_values and option objects
-      // so they can be restored when the user clears their search. Only latch once a response for the
-      // empty query has actually been applied - a preload response that arrives after the user has
-      // already typed a search must not mark the (empty) defaults as loaded.
-      if (!loading_more && !default_values_loaded && self.lastValue === '') {
+      // so they can be restored when the user clears their search.
+      if (!loading_more && !default_values_loaded && query === '') {
         default_values_loaded = true;
         default_values = Object.keys(self.options);
         default_pagination = pagination[''];
         default_options = Object.values(self.options);
       }
       loading_more = false;
+
+      // A page can add nothing new to the dropdown (e.g. when all of its options are already
+      // selected), leaving it too short to scroll. No scroll event would then request the
+      // next page, so check straight away.
+      if (self.isOpen) {
+        loadMoreIfNeeded();
+      }
+    };
+
+    // load the next page if the dropdown is scrolled near its end
+    const loadMoreIfNeeded = () => {
+      if (!self.settings.shouldLoadMore.call(self)) {
+        return;
+      }
+
+      // !important: this will get checked again in load() but we still need to check here otherwise loading_more will be set to true
+      if (!canLoadMore(self.lastValue)) {
+        return;
+      }
+
+      // don't call load() too much
+      if (loading_more) return;
+      loading_more = true;
+      self.load.call(self, self.lastValue);
+    };
+
+    // bind the query (and whether this request is loading more results) into the callback of
+    // each load() request - loadCallback() alone cannot tell which request a response answers
+    self.hook('instead', 'load', query => {
+      const was_loading_more = loading_more;
+      const outer_callback = self.loadCallback;
+      self.loadCallback = (options, optgroups) => {
+        loadCallbackForQuery(query, was_loading_more, options, optgroups);
+      };
+      try {
+        return orig_load.call(self, query);
+      } finally {
+        self.loadCallback = outer_callback;
+      }
+    });
+
+    // fallback for loadCallback() invoked directly rather than through a load() request
+    self.hook('instead', 'loadCallback', (options, optgroups) => {
+      loadCallbackForQuery(self.lastValue, loading_more, options, optgroups);
+    });
+
+    // track that a preload was requested, so recovery from a discarded preload response
+    // doesn't issue empty-query requests when preloading was never enabled
+    self.hook('before', 'preload', () => {
+      preload_requested = true;
     });
 
     // as the “loading_more” element will be removed from the dropdown,
@@ -4463,10 +4782,11 @@
     // Restore preloaded options and pagination when clearing search
     const restoreDefaults = () => {
       if (!default_values_loaded) {
-        // The initial preload never completed (e.g. the user typed a search before it returned), so
-        // there is nothing to restore - re-arm the preload so the first page is fetched again.
-        self.wrapper.classList.remove('preloaded');
-        if (self.isFocused) {
+        // There is nothing to restore. If a preload was requested but its response was
+        // discarded as stale (which removes the 'preloaded' class), request it again so the
+        // first page is fetched; if a preload is still in flight, or was never requested at
+        // all, do nothing - clearing the search must not issue requests of its own.
+        if (preload_requested && !self.wrapper.classList.contains('preloaded') && self.isFocused) {
           self.preload();
         }
         return;
@@ -4504,21 +4824,7 @@
       }, self.settings.render);
 
       // watch dropdown content scroll position
-      dropdown_content.addEventListener('scroll', () => {
-        if (!self.settings.shouldLoadMore.call(self)) {
-          return;
-        }
-
-        // !important: this will get checked again in load() but we still need to check here otherwise loading_more will be set to true
-        if (!canLoadMore(self.lastValue)) {
-          return;
-        }
-
-        // don't call load() too much
-        if (loading_more) return;
-        loading_more = true;
-        self.load.call(self, self.lastValue);
-      });
+      dropdown_content.addEventListener('scroll', loadMoreIfNeeded);
     });
   }
 
@@ -4563,8 +4869,9 @@
   }
   TomSelect.define('remove_button', plugin$3);
   TomSelect.define('restore_on_backspace', plugin$2);
-  TomSelect.define('disable_delete', plugin$5);
-  TomSelect.define('load_fn', plugin$4);
+  TomSelect.define('disable_delete', plugin$6);
+  TomSelect.define('dropdown_input', plugin$4);
+  TomSelect.define('load_fn', plugin$5);
   TomSelect.define('unremovable', plugin);
   TomSelect.define('virtual_scroll', plugin$1);
 
@@ -4633,15 +4940,25 @@
       options.plugins = addLoadFnPlugin(userOptions.plugins);
       return options;
     }
-    function initializePopper(selectize) {
+    function initializePopper(selectize, placement) {
       selectize.popper = Popper.createPopper(selectize.control, selectize.dropdown, {
-        placement: 'bottom-start',
+        placement,
         modifiers: [{
           name: 'offset',
           options: {
             offset: [0, 4]
           }
         }]
+      });
+
+      // Tom-select calls this as it shows the dropdown, before anything in it is focused. Popper positions a hidden
+      // dropdown way off, and update() is asynchronous, so position it now - otherwise focusing the search input
+      // of the dropdown_input plugin scrolls the page to where the dropdown was.
+      selectize.hook('after', 'positionDropdown', () => {
+        // It's also called as items are added and removed, which doesn't matter while the dropdown is closed.
+        if (selectize.isOpen) {
+          selectize.popper.forceUpdate();
+        }
       });
     }
     function wrapLifecycleCallback(options, callbackName, wrapper) {
@@ -4670,8 +4987,12 @@
 
         // Merge user options with defaults
         const mergedOptions = mergeOptions(options || {});
+
+        // Where Popper places the dropdown relative to the control; not a tom-select setting.
+        const dropdownPlacement = mergedOptions.dropdownPlacement || 'bottom-start';
+        delete mergedOptions.dropdownPlacement;
         wrapLifecycleCallback(mergedOptions, 'onInitialize', function () {
-          initializePopper(this);
+          initializePopper(this, dropdownPlacement);
         });
 
         // Initialize tom-select

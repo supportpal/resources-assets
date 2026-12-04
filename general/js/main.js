@@ -57,7 +57,7 @@ if (typeof Lang !== 'undefined') {
     amPM: [Lang.get('general.am'), Lang.get('general.pm')],
     yearAriaLabel: Lang.choice('general.year', 1),
     hourAriaLabel: Lang.choice('general.hour', 1),
-    minuteAriaLabel: Lang.choice('general.min', 1),
+    minuteAriaLabel: Lang.choice('general.minute', 1),
     time_24hr: true
   });
 }
@@ -406,6 +406,16 @@ $(function () {
       reference.setAttribute('data-tippy-content', title);
       return title;
     },
+    onShow: function (instance) {
+      // The title may have changed since the tooltip was created, e.g. the hideShowPassword toggle.
+      var title = instance.reference.getAttribute('title');
+      if (title !== null) {
+        instance.reference.removeAttribute('title');
+        instance.reference.setAttribute('data-tippy-content', title);
+        instance.setContent(title);
+      }
+      return tooltipConfig.onShow(instance);
+    },
     target: '[title]:not(.sp-copy-tooltip)'
   }));
 
@@ -500,7 +510,7 @@ $(function () {
     var target = document.getElementById($.attr(this, 'href').substring(1));
     if (target !== null) {
       $('html, body, #content').animate({
-        scrollTop: $(target).offset().top - $('header.sp:sticky').height() - 24
+        scrollTop: $(target).offset().top - $('header.sp\\:sticky').height() - 24
       }, 500);
     }
   })
@@ -515,7 +525,7 @@ $(function () {
   if (hash !== '' && (target = document.getElementById(hash)) !== null) {
     // Now scroll to anchor
     $('html, body, #content').animate({
-      scrollTop: $(target).offset().top - $('header.sp:sticky').height() - 24
+      scrollTop: $(target).offset().top - $('header.sp\\:sticky').height() - 24
     }, 500);
   }
 
@@ -560,17 +570,17 @@ $(function () {
       states: {
         shown: {
           toggle: {
-            content: Lang.get('general.hide'),
+            content: '<i class="fa-solid fa-eye-slash"></i>',
             attr: {
-              title: ''
+              title: Lang.get('general.hide')
             }
           }
         },
         hidden: {
           toggle: {
-            content: Lang.get('general.show'),
+            content: '<i class="fa-solid fa-eye"></i>',
             attr: {
-              title: ''
+              title: Lang.get('general.show')
             }
           }
         }
@@ -578,6 +588,12 @@ $(function () {
       toggle: {
         className: 'sp-button-sm'
       }
+    });
+    // Always show the toggle on custom fields with a value, so it's clear the value can be viewed.
+    $('.sp-form-customfields input[type=password]').filter(function () {
+      return this.value !== '';
+    }).hideShowPassword({
+      innerToggle: true
     });
     $('input[type=password]').hideShowPassword();
   }

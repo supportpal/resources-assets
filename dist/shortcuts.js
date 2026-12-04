@@ -795,6 +795,9 @@
     keyboardShortcuts.SHORTCUT_COLLAPSE_ALL = new KeyboardShortcut(19, ':', Lang.get('core.shortcut_collapse_all'));
     keyboardShortcuts.SHORTCUT_PRINT_TICKET = new KeyboardShortcut(20, 'p', Lang.get('core.shortcut_print_ticket'));
     keyboardShortcuts.SHORTCUT_MINIMISE_FORM = new KeyboardShortcut(21, '_', Lang.get('core.shortcut_minimise_form'));
+    keyboardShortcuts.SHORTCUT_NEXT_CONTEXT_PANEL = new KeyboardShortcut(22, 'o', Lang.get('core.shortcut_next_context_panel'));
+    keyboardShortcuts.SHORTCUT_PREVIOUS_CONTEXT_PANEL = new KeyboardShortcut(23, 'shift+o', Lang.get('core.shortcut_previous_context_panel'));
+    keyboardShortcuts.SHORTCUT_TOGGLE_CONTEXT_SIDEBAR = new KeyboardShortcut(24, 'i', Lang.get('core.shortcut_toggle_context_sidebar'));
 
     // Editor shortcuts (IDs 100+)
     // Mapping from editorShortcuts key to {id, langKey}
@@ -908,6 +911,9 @@
     globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_TOGGLE_HELP);
     globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_SEARCH);
     globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_OPEN_NEW_TICKET);
+    globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_NEXT_CONTEXT_PANEL);
+    globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_PREVIOUS_CONTEXT_PANEL);
+    globalGroup.registerShortcut(keyboardShortcuts.SHORTCUT_TOGGLE_CONTEXT_SIDEBAR);
     keyboardShortcuts.registerGroup(globalGroup);
     var ticketView = new KeyboardShortcutGroup(KeyboardShortcutGroup.TICKET_VIEW, Lang.get('core.shortcut_ticket_view'));
     ticketView.registerShortcut(keyboardShortcuts.SHORTCUT_FOCUS_REPLY_FORM);

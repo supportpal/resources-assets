@@ -44,8 +44,10 @@ Filtering.toggleMultiSelect = function (row, value) {
     $input = $row.find('.condition-value .multi-value-input'),
     multi = $.inArray(item, Filtering.multiValueItems) !== -1 && !$operatorSelect.is(':disabled') && $.inArray($operatorSelect.val(), ['13', '14']) !== -1;
   if ($input.length) {
+    var sameItem = parseInt($input.attr('data-item')) === item;
+
     // Keep the current selections when toggling between "is one of" and "is not one of".
-    if (typeof value === 'undefined' && parseInt($input.attr('data-item')) === item) {
+    if (typeof value === 'undefined' && sameItem) {
       value = $input.val();
     }
     if ($input[0].selectize) {
@@ -53,8 +55,11 @@ Filtering.toggleMultiSelect = function (row, value) {
     }
     $input.remove();
 
-    // Restore the single value select.
-    $select.prop('disabled', false).removeClass('sp:hidden');
+    // Restore the single value select it replaced. If the condition item changed, showCondition has
+    // already set which inputs are visible, and for custom fields this select is the hidden field ID.
+    if (sameItem) {
+      $select.prop('disabled', false).removeClass('sp:hidden');
+    }
   }
   if (!multi) {
     return;

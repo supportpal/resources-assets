@@ -185,9 +185,16 @@
             registerSelectize($select, tickets, initialOptions);
 
             // Initialize selectize for status dropdown
+            var renderWithIcon = function (item, escape) {
+              return '<div>' + selectizeIconLabel(item, escape) + '</div>';
+            };
             $statusSelect.selectize({
               create: false,
-              allowEmptyOption: true
+              allowEmptyOption: true,
+              render: {
+                option: renderWithIcon,
+                item: renderWithIcon
+              }
             });
           } else {
             throw new Error(response.message || 'Failed to load merge modal');

@@ -1,5 +1,5 @@
 (function () {
-  var $tagSelectize, $assignSelectize;
+  var $tagSelectize, assignedOperators, departmentChanged;
   App.extend('TicketEditor', new SpTicket.Editor());
   function Form() {
     var reply_selector = '#newMessage';
@@ -107,16 +107,61 @@
       });
     };
   }
+
+  /**
+   * The department, status, priority and SLA plan dropdowns in the ticket details panel.
+   */
+  function ticketDetailSelects() {
+    return $('.sp-ticket-details').find('select[name="department"], select[name="status"], select[name="priority"], select[name="slaplan"]');
+  }
+
+  /**
+   * Show a value that was saved elsewhere (e.g. by another operator) in one of the ticket details dropdowns, without
+   * firing its change event which would save it again.
+   */
+  function setTicketDetail(name, value) {
+    ticketDetailSelects().filter('[name="' + name + '"]').each(function () {
+      if (this.selectize) {
+        this.selectize.setValue(value, true);
+        return;
+      }
+
+      // Operators who can't change it see the option's text instead, the dropdown is hidden.
+      var $option = $(this).val(value).find('option:selected');
+      if ($option.length) {
+        $(this).siblings('.sp-ticket-detail-text').html($option.attr('data-icon') || '').append($('<span class="sp:ms-2 sp:align-middle">').text($option.text()));
+      }
+    });
+  }
+
+  /**
+   * Disable the quick actions and everything in the ticket details panel while a change is saved. Returns a function
+   * that enables them again.
+   *
+   * @param {Element=} except A dropdown to leave enabled - the one being changed, when it takes several changes in a
+   *                          row (disabling it would take the focus away from it).
+   */
+  function disableWhileSaving(except) {
+    // Tom-select looks after the inputs of its own controls.
+    var $elements = $('.sp-quick-actions button, .sp-sidebar-panel[data-context-id="ticket-details"] :input').not('.ts-wrapper :input').not(except).not(':disabled'),
+      toggleState = function (disabled) {
+        $elements.prop('disabled', disabled).each(function () {
+          if (this.selectize) {
+            this.selectize[disabled ? 'disable' : 'enable']();
+          }
+        });
+      };
+    toggleState(true);
+    return function () {
+      toggleState(false);
+    };
+  }
   function TicketViewAction() {
-    var instance = this;
     var run = function (route, data) {
-      // Disable buttons and dropdowns
-      var selector = '.sp-quick-actions button, .sp-sidebar-panel button, .sp-sidebar-panel select',
-        $disabled = $(selector).filter(':disabled'),
+      var enable = disableWhileSaving(),
         fail = function () {
           $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
         };
-      $(selector).prop('disabled', true);
 
       // Post data to perform action
       return $.post(route, $.extend(data || {}, {
@@ -129,10 +174,7 @@
         }
       }).fail(function () {
         fail();
-      }).always(function () {
-        // Enable buttons and dropdowns
-        $(selector).not($disabled).prop('disabled', false);
-      });
+      }).always(enable);
     };
     var deleteTicket = function (block, force) {
       var type = block ? 'POST' : 'DELETE',
@@ -256,6 +298,171 @@
       });
     };
   }
+
+  /**
+   * Operators who can't set the due times only see the ones that are set (a read-only span rather than a link), so
+   * show or hide the due time's row, and the whole due time section if neither is set, when it changes.
+   */
+  function toggleReadOnlyDueTime(selector, isSet) {
+    var $dueTime = $('span' + selector);
+    if (!$dueTime.length) {
+      return;
+    }
+    $dueTime.closest('.sp-duetime-row').toggleClass('sp:hidden', !isSet);
+    var $section = $dueTime.closest('.sp-duetimes');
+    $section.toggleClass('sp:hidden', $section.find('.sp-duetime-row').not('.sp\\:hidden').length === 0);
+  }
+
+  /**
+   * The ticket's assigned operators in the ticket details panel. Operators may be able to unassign as well as
+   * assign, so each change only posts the operators added or removed, and a change that isn't permitted or fails to
+   * save is put back.
+   */
+  function AssignedOperators($select) {
+    // Operators who can't assign see the assigned operators' names instead.
+    if (!$select.length) {
+      return ReadOnlyAssignedOperators($('.sp-assigned-operators'));
+    }
+    var canRemove = $select.data('can-remove') == 1,
+      // The operators as last saved. Always a copy, as the selectize's value (also passed to onChange) is its
+      // items array, which changes in place.
+      saved = ($select.val() || []).slice();
+    var selectize = $select.selectize(ajaxSelectizeConfig(function () {
+      return laroute.route('ticket.operator.department.search', {
+        id: ticket.parameters().departmentId,
+        brand_id: ticket.parameters().brandId
+      });
+    }, operatorSelectizeConfig({
+      plugins: canRemove ? ['remove_button'] : [],
+      create: false,
+      placeholder: Lang.get('ticket.assign_operator') + '...',
+      onChange: function (value) {
+        save((value || []).slice());
+      }
+    }), 's'))[0].selectize;
+    function difference(a, b) {
+      return a.filter(function (id) {
+        return b.indexOf(id) === -1;
+      });
+    }
+
+    /**
+     * Change the operators without firing onChange and save them as they are.
+     */
+    function update(callback) {
+      callback();
+      saved = selectize.items.slice();
+    }
+    function revert() {
+      var operators = saved;
+      update(function () {
+        selectize.setValue(operators, true);
+      });
+    }
+
+    /**
+     * Post the operators to the assign or unassign action, resolving only if it succeeds.
+     */
+    function post(route, operators) {
+      if (!operators.length) {
+        return $.Deferred().resolve().promise();
+      }
+      return $.post(laroute.route(route), {
+        ticket: ticket.parameters().ticketId,
+        operator: operators
+      }).then(function (data) {
+        return data.status == 'success' ? data : $.Deferred().reject().promise();
+      });
+    }
+    function save(value) {
+      var added = difference(value, saved),
+        removed = difference(saved, value);
+      if (!added.length && !removed.length) {
+        return;
+      }
+
+      // Put back without posting if it isn't permitted, e.g. removing with backspace.
+      if (removed.length && !canRemove) {
+        revert();
+        return;
+      }
+      var enable = disableWhileSaving($select[0]);
+      $.when(post('ticket.operator.action.assign', added), post('ticket.operator.action.unassign', removed)).done(function () {
+        saved = value;
+        $('.sp-ticket-update.sp-alert-success').show(500).delay(5000).hide(500);
+      }).fail(function () {
+        revert();
+        $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
+      }).always(enable);
+    }
+    return {
+      /**
+       * Show the operators assigned elsewhere, e.g. by another operator.
+       *
+       * @param {Array<{id: number, name: string, avatar_url: string}>} operators
+       */
+      replace: function (operators) {
+        update(function () {
+          selectize.clear(true);
+          $.each(operators, function (index, operator) {
+            selectize.addOption({
+              id: operator.id,
+              formatted_name: operator.name,
+              avatar_url: operator.avatar_url
+            });
+            selectize.addItem(operator.id, true);
+          });
+          selectize.refreshOptions(false);
+        });
+      },
+      /**
+       * Show the operators still assigned after the department changes, and forget searches for the old one.
+       *
+       * @param {number[]} ids
+       */
+      departmentChanged: function (ids) {
+        selectize.loadedSearches = {};
+        update(function () {
+          selectize.setValue(ids, true);
+        });
+        $.each(selectize.options, function (index, option) {
+          if ($.inArray(option.id, ids) === -1) {
+            selectize.removeOption(option.id);
+          }
+        });
+        selectize.refreshOptions(false);
+      }
+    };
+  }
+
+  /**
+   * The ticket's assigned operators, for operators who can't change them. Has the same methods as AssignedOperators.
+   */
+  function ReadOnlyAssignedOperators($list) {
+    function showNone() {
+      if (!$list.children().length) {
+        $list.text(Lang.get('general.none'));
+      }
+    }
+    return {
+      replace: function (operators) {
+        $list.empty();
+        $.each(operators, function (index, operator) {
+          var $operator = $('<span class="sp:flex sp:items-center sp:gap-x-2">').attr('data-id', operator.id).append($('<span class="sp:truncate">').attr('title', operator.name).text(operator.name)).appendTo($list);
+          if (operator.avatar_url) {
+            $('<img class="sp-avatar sp:max-w-5 sp:shrink-0" />').attr('src', operator.avatar_url).prependTo($operator);
+          }
+        });
+        showNone();
+      },
+      departmentChanged: function (ids) {
+        $list.children().filter(function () {
+          return $.inArray($(this).data('id'), ids) === -1;
+        }).remove();
+        showNone();
+      }
+    };
+  }
   var events = new TicketEvents();
   function TicketEvents() {
     var instance = this;
@@ -302,7 +509,7 @@
       $('ul.sp-viewing-operators').append($('<li>').attr('data-id', user.id).append($('<img>').attr('src', user.avatar_url).attr('class', 'sp-avatar sp:max-w-5 sp:me-1')).append($('<span>').text(user.formatted_name)));
     };
     this.listen = () => {
-      App.Notifications.connector().join('App.Modules.Ticket.Models.Ticket.' + ticket.parameters().ticketId).here(users => {
+      App.Notifications.connector().join(ticket.parameters().ticketChannel).here(users => {
         // Fires on every (re)subscription, so rebuild the list rather than append to it.
         $('ul.sp-viewing-operators').empty();
         $('.ticket-viewing').hide();
@@ -406,7 +613,11 @@
               $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').html(response.data.customfields);
 
               // Enable hide/show password toggle, textarea editor and flatpickr if needed
-              $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').find('input[type=password]').hideShowPassword();
+              $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').find('input[type=password]').filter(function () {
+                return this.value !== '';
+              }).hideShowPassword({
+                innerToggle: true
+              }).end().hideShowPassword();
               customfieldEditor();
               $('.datepicker').datepicker();
               $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').trigger('refreshed');
@@ -415,17 +626,7 @@
         });
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\AssignedUpdated', e => {
-        $assignSelectize[0].selectize.clear(true);
-        $assignSelectize[0].selectize.refreshOptions(false);
-        $.each(e.assigned, function (index, value) {
-          $assignSelectize[0].selectize.addOption({
-            id: value.id,
-            formatted_name: value.name,
-            avatar_url: value.avatar_url
-          });
-          $assignSelectize[0].selectize.refreshOptions(false);
-          $assignSelectize[0].selectize.addItem(value.id, true);
-        });
+        assignedOperators.replace(e.assigned);
 
         // Show/hide take button depending if self is assigned to ticket and only one assigned.
         var assigned = e.assigned.some(function (obj) {
@@ -470,15 +671,26 @@
         }
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\DepartmentUpdated', e => {
-        $('select[name="department"]').val(e.id);
+        // We changed it ourselves, which has already updated the page.
+        if ($('.sp-ticket-details select[name="department"]').val() == e.id) {
+          return;
+        }
+        setTicketDetail('department', e.id);
 
-        // A lot of things change, so let's refresh the page.
-        window.location.reload();
+        // A lot of things change. Refresh the page if we can't get them.
+        $.get(laroute.route('ticket.operator.ticket.department', {
+          id: ticket.parameters().ticketId
+        })).done(function (response) {
+          departmentChanged(e.id, response.data);
+        }).fail(function () {
+          window.location.reload();
+        });
       }).listen('.App\\Modules\\Ticket\\Events\\PriorityUpdated', e => {
-        $('select[name="priority"]').val(e.id);
+        setTicketDetail('priority', e.id);
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\ReplyDueTimeUpdated', e => {
         $('.sp-reply-duetime').html(e.due_time);
+        toggleReadOnlyDueTime('.sp-reply-duetime', e.due_time != Lang.get('ticket.set_reply_due_time'));
         if (e.due_time == Lang.get('ticket.set_reply_due_time')) {
           $('a.sp-reply-duetime + .update-duetime .remove').addClass('sp:hidden');
         } else {
@@ -492,6 +704,7 @@
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\ResolveDueTimeUpdated', e => {
         $('.sp-resolve-duetime').html(e.due_time);
+        toggleReadOnlyDueTime('.sp-resolve-duetime', e.due_time != Lang.get('ticket.set_resolution_due_time'));
         if (e.due_time == Lang.get('ticket.set_resolution_due_time')) {
           $('.sp-resolve-duetime + .update-duetime .remove').addClass('sp:hidden');
         } else {
@@ -504,23 +717,24 @@
         }
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\SlaPlanUpdated', e => {
-        $('.edit-slaplan').text(e.sla_plan_name);
-        $('select[name="slaplan"]').val(e.sla_plan).attr('data-id', e.sla_plan);
+        $('.edit-slaplan, .sp-slaplan-name').text(e.sla_plan_name);
+        $('select[name="slaplan"]').attr('data-id', e.sla_plan);
+        setTicketDetail('slaplan', e.sla_plan);
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\StatusUpdated', e => {
         // Update status in sidebar
-        if ($('select[name="status"]').val() != e.id) {
-          $('select[name="status"]').val(e.id);
+        if ($('.sp-ticket-details select[name="status"]').val() != e.id) {
+          setTicketDetail('status', e.id);
           App.OperatorTicketView.setToStatus(e.id);
         }
 
         // Update reply options status and if closed, hide close button
         if (e.id == closedStatusId) {
           $('.close-ticket, .close-ticket-options, .close-ticket-without-notification').addClass('sp:hidden');
-          $('.sp-dropdown-container:not(.close-ticket-options) .lock-ticket').removeClass('sp:md:hidden');
+          $('.sp-dropdown-container:not(.close-ticket-options) .lock-ticket').removeClass('sp:@sm:hidden');
         } else {
           $('.close-ticket, .close-ticket-options, .close-ticket-without-notification').removeClass('sp:hidden');
-          $('.sp-dropdown-container:not(.close-ticket-options) .lock-ticket').addClass('sp:md:hidden');
+          $('.sp-dropdown-container:not(.close-ticket-options) .lock-ticket').addClass('sp:@sm:hidden');
         }
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\SubjectUpdated', e => {
@@ -528,6 +742,21 @@
         $('.sp-edit-subject').val(e.subject);
         instance.ticketUpdate();
       }).listen('.App\\Modules\\Ticket\\Events\\TagsUpdated', e => {
+        // Operators who can't change the tags see them as labels instead.
+        if (!$tagSelectize.length) {
+          var $tags = $('.sp-ticket-tags').empty();
+          $.each(e.tags, function (index, value) {
+            $('<span class="sp-tag sp:mx-0 sp:font-normal">').css({
+              backgroundColor: value.colour,
+              color: value.colour_text
+            }).text(value.name).appendTo($tags);
+          });
+          if (!e.tags.length) {
+            $tags.text(Lang.get('general.none'));
+          }
+          instance.ticketUpdate();
+          return;
+        }
         $tagSelectize[0].selectize.clear(true);
         $tagSelectize[0].selectize.refreshOptions(false);
         $.each(e.tags, function (index, value) {
@@ -558,7 +787,7 @@
       // Unsubscribe from channel before leaving page, even when it enters the back/forward cache (which happens on
       // ordinary link clicks), otherwise the operator shows as still viewing. Join again if the page is restored.
       window.addEventListener('pagehide', function (e) {
-        App.Notifications.connector().leave('App.Modules.Ticket.Models.Ticket.' + ticket.parameters().ticketId);
+        App.Notifications.connector().leave(ticket.parameters().ticketChannel);
         if (e.persisted) {
           window.addEventListener('pageshow', instance.listen, {
             once: true
@@ -660,6 +889,26 @@
      * Handle updating the ticket side bar
      */
     var $ticketDetails = $('.sp-ticket-details');
+
+    // Searchable dropdowns for the department, status, priority and SLA plan.
+    var detailSelectizeConfig = {
+        plugins: ['dropdown_input', 'disable_delete'],
+        placeholder: Lang.get('core.sSearchPlaceholder')
+      },
+      renderWithIcon = function (item, escape) {
+        return '<div>' + selectizeIconLabel(item, escape) + '</div>';
+      };
+    $ticketDetails.find('select[name=department]').selectize(detailSelectizeConfig);
+    $ticketDetails.find('select[name=slaplan]').selectize($.extend({}, detailSelectizeConfig, {
+      controlClass: 'ts-control sp:min-w-0'
+    }));
+    // Those the operator can't change are hidden, and only used to look up the text to show instead.
+    $ticketDetails.find('select[name=status], select[name=priority]').not(':disabled').selectize($.extend({}, detailSelectizeConfig, {
+      render: {
+        option: renderWithIcon,
+        item: renderWithIcon
+      }
+    }));
     $ticketDetails.find('select[name=priority]').on('change', function () {
       updateTicket(laroute.route('ticket.operator.action.update'), $(this).serializeArray());
     });
@@ -688,27 +937,30 @@
         id: ticket.parameters().ticketId
       }), function (response) {
         if (response.status == 'success') {
-          $slaPlanDropdown = $ticketDetails.find('select[name="slaplan"]');
+          var $slaPlanDropdown = $ticketDetails.find('select[name="slaplan"]'),
+            selectize = $slaPlanDropdown[0].selectize;
 
-          // Empty dropdown.
+          // Empty dropdown (the selected option is kept otherwise, as are the select's own options).
+          selectize.clear(true);
+          selectize.clearOptions();
           $slaPlanDropdown.empty();
 
           // Add 'none' option.
-          $slaPlanDropdown.append($('<option>', {
+          selectize.addOption({
             value: 0,
             text: Lang.get('general.none')
-          }));
+          });
 
           // Add matching SLA plans as options.
           $.each(response.data, function (key, value) {
-            $slaPlanDropdown.append($('<option>', {
+            selectize.addOption({
               value: value.id,
               text: value.name
-            }));
+            });
           });
 
           // Set current SLA plan as selected value.
-          $slaPlanDropdown.val($slaPlanDropdown.attr('data-id'));
+          selectize.setValue($slaPlanDropdown.attr('data-id'), true);
 
           // Display dropdown.
           $('.edit-slaplan, .update-slaplan').toggle();
@@ -720,7 +972,8 @@
       });
     });
     $ticketDetails.find('select[name="slaplan"]').on('change', function () {
-      var value = $(this).val();
+      var value = $(this).val(),
+        enable = disableWhileSaving();
 
       // Post data
       $.post(laroute.route('ticket.operator.ticket.updateSlaPlan', {
@@ -750,7 +1003,7 @@
         }
       }, "json").fail(function () {
         $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-      });
+      }).always(enable);
     });
 
     // Update due time
@@ -767,6 +1020,7 @@
         date = $this.parents('.update-duetime').find('input[name="duetime_date"]').val();
         time = $this.parents('.update-duetime').find('input[name="duetime_time"]').val();
       }
+      var enable = disableWhileSaving();
 
       // Post data
       $.post(laroute.route('ticket.operator.ticket.updateDueTime', {
@@ -797,7 +1051,7 @@
         }
       }, "json").fail(function () {
         $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-      });
+      }).always(enable);
     });
 
     // Update ticket custom fields
@@ -1012,8 +1266,9 @@
       $(this).parent().find('li').removeClass('sp-selected');
       $(this).addClass('sp-selected');
 
-      // Update icon in button and show/hide CC emails based on value
+      // Update icon and title in button and show/hide CC emails based on value
       var $recipients = $(this).parents('.reply-form').find('.recipients');
+      $(this).parents('.reply-all').find('.sp-action').attr('title', $(this).text().trim());
       $(this).parents('.reply-all').find('.sp-action .sp-icon').removeClass('fa-reply fa-reply-all');
       if (value == '1') {
         $(this).parents('.reply-all').find('.sp-action .sp-icon').addClass('fa-reply-all');
@@ -1202,33 +1457,34 @@
     $('.create-new-user .new-user-toggle').on('click', function () {
       // Toggle the form
       $('form.new-user-form').toggle();
+    });
 
-      // Submit form
-      $('form.new-user-form button').on('click', function () {
-        var $button = $(this);
-        $button.prop('disabled', true);
-        $.ajax({
-          url: laroute.route('ticket.operator.action.newuser'),
-          type: 'POST',
-          data: $('form.new-user-form').serializeArray(),
-          success: function (response) {
-            if (response.status == 'success') {
-              // We need to update a lot of details on the page. Quick fix, refresh the page.
-              window.location.reload();
+    // Submit form
+    $('form.new-user-form button').on('click', function () {
+      // Disabled fields aren't included, so get the form's data first.
+      var data = $('form.new-user-form').serializeArray(),
+        enable = disableWhileSaving();
+      $.ajax({
+        url: laroute.route('ticket.operator.action.newuser'),
+        type: 'POST',
+        data: data,
+        success: function (response) {
+          if (response.status == 'success') {
+            // We need to update a lot of details on the page. Quick fix, refresh the page.
+            window.location.reload();
 
-              // Show success message while page loads
-              $('.sp-ticket-update.sp-alert-success').show(500).delay(5000).hide(500);
-            } else {
-              Swal.fire(Lang.get('messages.error'), response.message, 'error');
-              $button.prop('disabled', false);
-            }
+            // Show success message while page loads
+            $('.sp-ticket-update.sp-alert-success').show(500).delay(5000).hide(500);
+          } else {
+            Swal.fire(Lang.get('messages.error'), response.message, 'error');
+            enable();
           }
-        }).fail(function () {
-          Swal.fire(Lang.get('messages.error'), Lang.get('messages.error_created', {
-            item: Lang.get('general.record')
-          }), 'error');
-          $button.prop('disabled', false);
-        });
+        }
+      }).fail(function () {
+        Swal.fire(Lang.get('messages.error'), Lang.get('messages.error_created', {
+          item: Lang.get('general.record')
+        }), 'error');
+        enable();
       });
     });
 
@@ -1282,6 +1538,8 @@
           // In case of removing all tags
           tags = [];
         }
+        var enable = disableWhileSaving(this.input);
+
         // Detach and re-attach the list of assigned tags
         $.post(laroute.route('ticket.operator.ticket.assignTags', {
           id: ticket.parameters().ticketId
@@ -1295,48 +1553,16 @@
 
           // Else, an error occurred
           $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-        }).fail(function (data) {
+        }).fail(function () {
           $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-        });
+        }).always(enable);
       }
     }));
 
     /**
      * Assign operator to ticket
      */
-    $assignSelectize = $('#assignOperator').selectize(ajaxSelectizeConfig(function () {
-      // Set the route for the current department
-      return laroute.route('ticket.operator.department.search', {
-        id: $('select[name="department"]').val(),
-        brand_id: ticket.parameters().brandId
-      });
-    }, operatorSelectizeConfig({
-      plugins: ['remove_button'],
-      create: false,
-      placeholder: Lang.get('ticket.assign_operator') + '...',
-      onChange: function (assigned_operators) {
-        if (!assigned_operators) {
-          // In case of removing all operators
-          assigned_operators = [];
-        }
-        // Detach and re-attach the list of assigned operators
-        $.post(laroute.route('ticket.operator.action.assign'), {
-          ticket: ticket.parameters().ticketId,
-          operator: assigned_operators,
-          replace: true
-        }).done(function (data) {
-          if (data.status == 'success') {
-            $('.sp-ticket-update.sp-alert-success').show(500).delay(5000).hide(500);
-            return;
-          }
-
-          // Else, an error occurred
-          $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-        }).fail(function (data) {
-          $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-        });
-      }
-    }), 's'));
+    assignedOperators = new AssignedOperators($('#assignOperator'));
 
     /**
      * Linked Tickets
@@ -1352,7 +1578,8 @@
       });
     });
     $(document).on('click', '.linked-tickets .unlink', function () {
-      var $this = $(this);
+      var $this = $(this),
+        enable = disableWhileSaving();
       $.ajax({
         url: $this.data('route'),
         type: 'POST',
@@ -1371,7 +1598,7 @@
         }
       }).fail(function () {
         $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-      });
+      }).always(enable);
     });
 
     // Load escalation rules table on clicking tab for first time
@@ -1503,10 +1730,7 @@
       });
     });
     function updateTicket(route, data) {
-      // Disable buttons and dropdowns
-      var selector = '.sp-sidebar-panel button, .sp-sidebar-panel select',
-        $disabled = $(selector).filter(':disabled');
-      $(selector).prop('disabled', true);
+      var enable = disableWhileSaving();
 
       // Add ticket ID
       data.push({
@@ -1535,125 +1759,140 @@
         }
       }, "json").fail(function () {
         $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-      }).always(function () {
-        // Enable buttons and dropdowns
-        $(selector).not($disabled).prop('disabled', false);
-      });
+      }).always(enable);
     }
     function changeDepartment(data) {
-      // Disable buttons and dropdowns
-      var selector = '.sp-quick-actions button, .sp-sidebar-panel button, .sp-sidebar-panel select',
-        $disabled = $(selector).filter(':disabled');
-      $(selector).prop('disabled', true);
+      var enable = disableWhileSaving(),
+        fail = function () {
+          $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
+
+          // Show the department it's still in.
+          setTicketDetail('department', ticket.parameters().departmentId);
+        };
 
       // Post data to perform action
       $.post(laroute.route('ticket.operator.action.department'), $.extend(data || {}, {
-        ticket: ticket.parameters().ticketId
+        ticket: ticket.parameters().ticketId,
+        view_data: 1
       }), function (response) {
-        if (response.status == 'success') {
+        if (response.status === 'success') {
           $('.sp-ticket-update.sp-alert-success').show(500).delay(5000).hide(500);
-
-          // Check we're still allowed to view ticket.
-          if (!response.data.operator_can_view) {
-            window.location.reload(); // Reload, this will redirect back to the grid with an error message.
-            return;
-          }
-
-          // Update assigned operators and remove operators from the dropdown that are no longer assigned.
-          $assignSelectize[0].selectize.loadedSearches = {};
-          $assignSelectize[0].selectize.setValue(response.data.assigned, true);
-          $.each($assignSelectize[0].selectize.options, function (index, value) {
-            if ($.inArray(value.id, response.data.assigned) === -1) {
-              $assignSelectize[0].selectize.removeOption(value.id);
-            }
-          });
-          $assignSelectize[0].selectize.refreshOptions(false);
-
-          // If the ticket has a department email dropdown
-          var first,
-            $fromSelectize = $('select[name="department_email"]');
-          if ($fromSelectize.length) {
-            // Update department emails list
-            first = null;
-            $fromSelectize[0].selectize.clearOptions();
-            $.each(response.data.emails, function (index, value) {
-              if (first === null) first = index;
-              $fromSelectize[0].selectize.addOption({
-                value: index,
-                text: value
-              });
-              $fromSelectize[0].selectize.refreshOptions(false);
-            });
-            // Select first option
-            $fromSelectize[0].selectize.addItem(first, true);
-            ticket.updateRecipientsSummary($('.message-form .recipients'));
-          }
-
-          // Update the forward department email list.
-          var $forwardFromSelectize = $('select[name="from_address"]');
-          if ($forwardFromSelectize.length) {
-            first = null;
-
-            // Get the "me" option.
-            var me = $('select[name="from_address"]')[0].selectize.options.me;
-
-            // Reset the list.
-            $forwardFromSelectize[0].selectize.clearOptions();
-            $.each(response.data.emails, function (index, value) {
-              if (first === null) first = index;
-              $forwardFromSelectize[0].selectize.addOption({
-                value: index,
-                text: value
-              });
-              $forwardFromSelectize[0].selectize.refreshOptions(false);
-            });
-
-            // Add "me" option back.
-            $forwardFromSelectize[0].selectize.addOption({
-              value: me.value,
-              text: me.text
-            });
-            $forwardFromSelectize[0].selectize.refreshOptions(false);
-
-            // Select first option
-            $forwardFromSelectize[0].selectize.addItem(first, true);
-            ticket.updateRecipientsSummary($('.forward-form .recipients'));
-          }
-
-          // Update custom fields
-          if (typeof response.data.customfields != 'undefined') {
-            $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').html(response.data.customfields);
-
-            // Just check to see if we have any custom fields for this department
-            if ($('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').html().trim() == '') {
-              // None - hide custom fields section
-              $('.sp-sidebar-panel[data-context-id="ticket-details"] .sp-customfields-container').addClass('sp:hidden');
-            } else {
-              // We do - show custom fields section
-              $('.sp-sidebar-panel[data-context-id="ticket-details"] .sp-customfields-container').removeClass('sp:hidden');
-
-              // Enable hide/show password toggle and textarea editor if needed
-              $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').find('input[type=password]').hideShowPassword();
-              customfieldEditor();
-            }
-          }
-
-          // Update department templates and re-check if we can send the email to user/operators.
-          departmentTemplates = response.data.templates;
-          App.OperatorTicketView.updateDepartmentTemplates(departmentTemplates);
-
-          // Refresh follow up tab
-          refreshFollowUpTab();
+          departmentChanged(data.department_id, response.data);
         } else {
-          $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
+          fail();
         }
-      }, "json").fail(function () {
-        $('.sp-ticket-update.sp-alert-error').show(500).delay(5000).hide(500);
-      }).always(function () {
-        // Enable buttons and dropdowns
-        $(selector).not($disabled).prop('disabled', false);
-      });
+      }, "json").fail(fail).always(enable);
     }
+
+    /**
+     * Update everything in the view that depends on the ticket's department.
+     *
+     * @param departmentId
+     * @param data As returned by the change department action.
+     */
+    departmentChanged = function (departmentId, data) {
+      // Check we're still allowed to view ticket.
+      if (!data.operator_can_view) {
+        window.location.reload(); // Reload, this will redirect back to the grid with an error message.
+        return;
+      }
+      assignedOperators.departmentChanged(data.assigned);
+
+      // Operators who can't change the department see its name instead of the dropdown.
+      $('.sp-department-name').text(data.name);
+
+      // Operators are mentioned from the ticket's department, in new editors and those already open.
+      ticket.setParameter('departmentId', String(departmentId));
+      $.each(tinymce.get(), function (index, editor) {
+        if (editor.options.isRegistered('departmentId')) {
+          editor.options.set('departmentId', String(departmentId));
+        }
+      });
+
+      // The reply template can differ by department.
+      ticket.setParameter('replyTemplate', data.reply_template);
+      App.OperatorDraftMessage.setReplyTemplate(data.reply_template);
+
+      // If the ticket has a department email dropdown
+      var first,
+        $fromSelectize = $('select[name="department_email"]');
+      if ($fromSelectize.length) {
+        // Update department emails list
+        first = null;
+        $fromSelectize[0].selectize.clearOptions();
+        $.each(data.emails, function (index, value) {
+          if (first === null) first = index;
+          $fromSelectize[0].selectize.addOption({
+            value: index,
+            text: value
+          });
+          $fromSelectize[0].selectize.refreshOptions(false);
+        });
+        // Select first option
+        $fromSelectize[0].selectize.addItem(first, true);
+        ticket.updateRecipientsSummary($('.message-form .recipients'));
+      }
+
+      // Update the forward department email list.
+      var $forwardFromSelectize = $('select[name="from_address"]');
+      if ($forwardFromSelectize.length) {
+        first = null;
+
+        // Get the "me" option.
+        var me = $('select[name="from_address"]')[0].selectize.options.me;
+
+        // Reset the list.
+        $forwardFromSelectize[0].selectize.clearOptions();
+        $.each(data.emails, function (index, value) {
+          if (first === null) first = index;
+          $forwardFromSelectize[0].selectize.addOption({
+            value: index,
+            text: value
+          });
+          $forwardFromSelectize[0].selectize.refreshOptions(false);
+        });
+
+        // Add "me" option back.
+        $forwardFromSelectize[0].selectize.addOption({
+          value: me.value,
+          text: me.text
+        });
+        $forwardFromSelectize[0].selectize.refreshOptions(false);
+
+        // Select first option
+        $forwardFromSelectize[0].selectize.addItem(first, true);
+        ticket.updateRecipientsSummary($('.forward-form .recipients'));
+      }
+
+      // Update custom fields
+      if (typeof data.customfields != 'undefined') {
+        $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').html(data.customfields);
+
+        // Just check to see if we have any custom fields for this department
+        if ($('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').html().trim() == '') {
+          // None - hide custom fields section
+          $('.sp-sidebar-panel[data-context-id="ticket-details"] .sp-customfields-container').addClass('sp:hidden');
+        } else {
+          // We do - show custom fields section
+          $('.sp-sidebar-panel[data-context-id="ticket-details"] .sp-customfields-container').removeClass('sp:hidden');
+
+          // Enable hide/show password toggle and textarea editor if needed
+          $('.sp-sidebar-panel[data-context-id="ticket-details"] .customfields').find('input[type=password]').filter(function () {
+            return this.value !== '';
+          }).hideShowPassword({
+            innerToggle: true
+          }).end().hideShowPassword();
+          customfieldEditor();
+        }
+      }
+
+      // Update department templates and re-check if we can send the email to user/operators.
+      departmentTemplates = data.templates;
+      App.OperatorTicketView.updateDepartmentTemplates(departmentTemplates, data.notify_operators);
+
+      // Refresh follow up tab
+      refreshFollowUpTab();
+    };
     function restoreTicket() {
       $.ajax({
         url: laroute.route('ticket.operator.action.restore'),

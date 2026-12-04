@@ -5,6 +5,9 @@
 
 @import 'tailwindcss' prefix(sp);
 
+@source not "../../../../addons/Plugins/*";
+@source not "../../../../addons/Channels/{Chat,Facebook,HelpWidget,Twilio,Twitter}";
+
 @import '@supportpal/tailwind-theme';
 
 @custom-variant dark (&:where(.sp-theme-dark, .sp-theme-dark *));
@@ -309,12 +312,12 @@
   input:disabled,
   textarea:disabled,
   select:disabled {
-    @apply sp:opacity-50;
+    @apply sp:opacity-50 sp:cursor-auto;
   }
 
   input[readonly='readonly'],
   textarea[readonly='readonly'] {
-    @apply sp:opacity-75;
+    @apply sp:opacity-75 sp:cursor-auto;
   }
 
   button:disabled:focus,
@@ -503,7 +506,7 @@
 
   div.sp-filter-results:not(.sp-condition-group) input,
   div.sp-filter-results:not(.sp-condition-group) select {
-    @apply sp:max-w-[calc(100%-2.25rem)] sp:px-3 sp:py-1.5 sp:rounded-e-none;
+    @apply sp:max-w-[calc(100%-2.25rem)] sp:px-3 sp:py-1.5;
   }
 
   div.sp-filter-results:not(.sp-condition-group) select {
@@ -518,7 +521,7 @@
     @apply sp:m-0;
   }
 
-  @media (width >= theme(--breakpoint-sm)) {
+  @container (width >= theme(--container-xs)) {
     div.sp-filter-results {
       @apply sp:px-3 sp:pb-3 sp:border sp:border-tertiary sp:rounded;
     }
@@ -532,7 +535,7 @@
     }
   }
 
-  @media (width >= theme(--breakpoint-md)) {
+  @container (width >= theme(--container-sm)) {
     div.sp-filter-results label,
     .sp-filter-results > div > div > div {
       @apply sp:table-cell;
@@ -643,7 +646,7 @@
   button.as-link,
   button.as-link:focus,
   button.as-link:active {
-    @apply sp:inline sp:h-auto sp:p-0 sp:m-0 sp:bg-transparent sp:border-0 sp:shadow-none sp:font-[inherit] sp:font-normal sp:text-primary-800 sp:dark:text-secondary sp:outline-0 sp:outline-offset-0 sp:align-[inherit] sp:cursor-pointer;
+    @apply sp:inline sp:h-auto sp:p-0 sp:m-0 sp:bg-transparent sp:border-0 sp:shadow-none sp:font-[inherit] sp:font-normal sp:text-primary-800 sp:dark:text-primary-100 sp:outline-0 sp:outline-offset-0 sp:align-[inherit] sp:cursor-pointer;
   }
 
   /* Remove extra space inside buttons in Firefox */
@@ -653,7 +656,7 @@
 
   button.as-link:hover,
   button.as-link.active {
-    @apply sp:bg-transparent sp:text-primary-900 sp:dark:text-primary;
+    @apply sp:bg-transparent sp:text-primary-900 sp:dark:text-primary-200;
   }
 
   .sp-form-row {
@@ -816,49 +819,6 @@
     @apply sp:border-0;
   }
 
-  table.sp-organisation-users td.sp-name,
-  table.sp-organisation-users td.sp-access-level,
-  table.sp-organisation-users td.sp-remove {
-    @apply sp:block sp:ps-6;
-  }
-
-  table.sp-organisation-users td.sp-name {
-    @apply sp:pt-4 sp:pe-6 sp:border-b-0;
-  }
-
-  table.sp-organisation-users td.sp-access-level {
-    @apply sp:border-b-0;
-  }
-
-  table.sp-organisation-users td.sp-access-level.sp-no-remove {
-    @apply sp:border-b sp:pb-4;
-  }
-
-  table.sp-organisation-users td.sp-remove {
-    @apply sp:pb-4;
-  }
-
-  @media (width >= theme(--breakpoint-md)) {
-    table.sp-organisation-users td.sp-name,
-    table.sp-organisation-users td.sp-access-level,
-    table.sp-organisation-users td.sp-remove {
-      @apply sp:table-cell;
-    }
-
-    table.sp-organisation-users td.sp-name {
-      @apply sp:ps-6 sp:pt-2 sp:pe-3 sp:border-b;
-    }
-
-    table.sp-organisation-users td.sp-access-level,
-    table.sp-organisation-users td.sp-access-level.sp-no-remove {
-      @apply sp:ps-3 sp:pb-2 sp:border-b;
-    }
-
-    table.sp-organisation-users td.sp-remove {
-      @apply sp:ps-3 sp:pb-2;
-    }
-  }
-
   /* Tabs */
 
   ul.sp-tabs {
@@ -958,6 +918,12 @@
   .sp-dropdown-container .sp-dropdown select,
   .sp-dropdown-container .sp-dropdown .ts-control {
     @apply sp:w-full sp:min-w-auto;
+  }
+
+  @container (width >= theme(--container-sm)) {
+    .sp-dropdown-container .sp-dropdown ul li.sp\:\@sm\:hidden {
+      @apply sp:hidden;
+    }
   }
 
   @media (width >= theme(--breakpoint-md)) {
@@ -1113,7 +1079,7 @@
   }
 
   .sp-messages-container::before {
-    @apply sp:hidden sp:absolute sp:top-0 sp:start-10 sp:h-full sp:w-0.5 sp:-ms-px sp:bg-secondary sp:content-[""] sp:z-10 sp:md:block;
+    @apply sp:hidden sp:absolute sp:top-0 sp:start-10 sp:h-full sp:w-0.5 sp:-ms-px sp:bg-secondary sp:content-[""] sp:z-10 sp:@sm:block;
   }
 
   .sp-message {
@@ -1125,15 +1091,15 @@
   }
 
   .sp-message[data-type^="log_"] {
-    @apply sp:relative sp:ps-11 sp:md:ps-17 sp:xl:ps-19;
+    @apply sp:relative sp:ps-11 sp:@sm:ps-17 sp:@lg:ps-19;
   }
 
   .sp-message[data-type^="log_"]::before {
-    @apply sp:absolute sp:top-1.75 sp:start-6 sp:size-2 sp:bg-tertiary sp:rounded-full sp:content-[""] sp:z-10 sp:md:top-1.25 sp:md:start-[2.125rem] sp:md:size-3;
+    @apply sp:absolute sp:top-1.75 sp:start-6 sp:size-2 sp:bg-tertiary sp:rounded-full sp:content-[""] sp:z-10 sp:@sm:top-1.25 sp:@sm:start-[2.125rem] sp:@sm:size-3;
   }
 
   .sp-message .sp-message-header {
-    @apply sp:px-3 sp:py-1.5 sp:border-b sp:border-secondary sp:xl:px-4;
+    @apply sp:px-3 sp:py-1.5 sp:border-b sp:border-secondary sp:@lg:px-4;
   }
 
   .sp-message .sp-message-content {
@@ -1227,7 +1193,7 @@
   }
 
   div.sp-collapsed-messages {
-    @apply sp:p-1 sp:my-2 sp:text-secondary sp:text-center sp:cursor-pointer sp:md:ml-10;
+    @apply sp:p-1 sp:my-2 sp:text-secondary sp:text-center sp:cursor-pointer sp:@sm:ml-10;
     background: linear-gradient(to bottom, var(--color-background-primary), var(--color-background-primary) 90%, var(--color-background-secondary) 10%, var(--color-background-secondary));
     background-size: 100% 11px;
   }
@@ -1309,11 +1275,11 @@
   }
 
   ul.sp-attachments {
-    @apply sp:flex sp:flex-wrap sp:items-center sp:gap-3 sp:pt-3 sp:px-0 sp:xl:pt-4 sp:list-none;
+    @apply sp:flex sp:flex-wrap sp:items-center sp:gap-3 sp:pt-3 sp:px-0 sp:@lg:pt-4 sp:list-none;
   }
 
   ul.sp-attachments > li {
-    @apply sp:max-w-full sp:sm:max-w-96 sp:flex sp:overflow-hidden;
+    @apply sp:max-w-full sp:@xs:max-w-96 sp:flex sp:overflow-hidden;
   }
 
   ul.sp-attachments > li a {
@@ -1981,7 +1947,7 @@
     @apply sp:text-purple-600 sp:dark:text-purple-400;
   }
 
-  @media (width >= theme(--breakpoint-xs)) {
+  @container (width >= theme(--container-xs)) {
     .sp-quick-actions > ul {
       @apply sp:gap-x-1;
     }
@@ -1995,7 +1961,7 @@
     }
   }
 
-  @media (width >= theme(--breakpoint-sm)) {
+  @container (width >= theme(--container-sm)) {
     .sp-quick-actions .sp-action {
       @apply sp:px-4;
     }
@@ -2340,6 +2306,11 @@
     @apply sp:bg-primary-200 sp:opacity-100 sp:dark:bg-primary-800;
   }
 
+  /* Read-only forms: help text is about editing the fields, so it's not shown. */
+  form.sp-form-readonly .sp-input-container .sp-description {
+    @apply sp:hidden;
+  }
+
   /* Ticket View */
   .sp-quick-actions + .ticket-viewing {
     @apply sp:top-12 sp:md:sticky sp:md:top-0 sp:md:z-50;
@@ -2425,6 +2396,31 @@
     @apply sp:bg-tertiary sp:shadow-inner sp:text-primary;
   }
 
+  /* Keep the pinned reply form at the bottom of the panel on short tickets. */
+  #content:has(.ticket-reply-form.sp\:sticky:not(.sp\:hidden)) {
+    &,
+    & > div,
+    & > div > .sp-content-inner {
+      @apply sp:flex sp:flex-col;
+    }
+
+    & > div,
+    & > div > .sp-content-inner,
+    & .sp-content-inner > div:has(> .ticket-reply-form),
+    & .sp-tab-content:has(~ .ticket-reply-form) {
+      @apply sp:grow sp:shrink-0;
+    }
+
+    /* Let a tall form rise above its parent (sticky can't leave it); the tab's margin offsets this. */
+    & .ticket-reply-form {
+      @apply sp:-mt-[100vh]!;
+    }
+
+    & .sp-tab-content:has(~ .ticket-reply-form) {
+      @apply sp:mb-[calc(100vh+1.5rem)];
+    }
+  }
+
   .sp-reply-form-resize-handle:hover,
   .ticket-reply-form.sp-resizing .sp-reply-form-resize-handle {
     @apply sp:bg-tertiary;
@@ -2433,6 +2429,11 @@
   body.sp-resize-cursor,
   body.sp-resize-cursor * {
     @apply sp:cursor-ns-resize! sp:select-none!;
+  }
+
+  /* Stop the editor's iframe swallowing mouse events mid-resize. */
+  body.sp-resize-cursor iframe {
+    @apply sp:pointer-events-none;
   }
 
   .sp-reply-form-resize-handle::after {
@@ -2555,6 +2556,19 @@
 
   ul.sp-ticket-details li .sp-detail .ts-control {
     @apply sp:font-normal;
+  }
+
+  /* Role form */
+  .sp-quick-actions .sp-permission-filter .sp-action.sp-active {
+    @apply sp:text-blue-600 sp:dark:text-blue-400;
+  }
+
+  .sp-role-options .sp-permission-module:not(.sp\:hidden) ~ .sp-permission-module {
+    @apply sp:pt-4 sp:border-t sp:border-tertiary;
+  }
+
+  .sp-role-options .sp-permission-list {
+    @apply sp:grid sp:grid-cols-1 sp:gap-x-6 sp:@sm:grid-cols-2 sp:@xl:grid-cols-3;
   }
 
   /* Code Editor */

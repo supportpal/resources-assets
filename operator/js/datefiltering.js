@@ -51,8 +51,38 @@
         startDate = picker.startDate;
         endDate = picker.endDate;
         updateDatePickerText($filter, startDate, endDate);
+        $filter.addClass('sp-filter-active');
         dataTable().dataTable().api().ajax.reload();
       });
+
+      // Optional filters can be cleared.
+      if (!isActive) {
+        var picker = $filter.data('daterangepicker'),
+          defaultText = $filter.find('.sp-filter-datepicker-text').text(),
+          clear = function () {
+            startDate = endDate = undefined;
+            picker.setStartDate(m());
+            picker.setEndDate(m());
+            $filter.removeClass('sp-filter-active').find('.sp-filter-datepicker-text').text(defaultText);
+            dataTable().dataTable().api().ajax.reload();
+          };
+
+        // Only show the picker's clear (cancel) button, and only when there's something to clear.
+        picker.container.find('.applyBtn').hide();
+        $filter.on('show.daterangepicker', function () {
+          picker.container.toggleClass('auto-apply', !startDate);
+        });
+        $filter.on('cancel.daterangepicker', clear);
+
+        // There's only room for a reset button when in the filter results.
+        if ($filter.closest('.sp-filter-results').length) {
+          $('<button>', {
+            type: 'button',
+            'class': 'yadcf-filter-reset-button',
+            title: Lang.get('general.clear')
+          }).insertAfter($filter).on('click', clear);
+        }
+      }
     });
   });
 })($, document, moment);

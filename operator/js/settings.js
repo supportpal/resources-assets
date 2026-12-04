@@ -28,10 +28,10 @@ $(function () {
     var data = $smtp.find(':input').serializeArray();
 
     // Post SMTP data
-    $.post(laroute.route('core.operator.generalsetting.validatesmtp'), data).then(function () {
+    $.post($(this).data('url'), data).then(function () {
       $('.validate-auth.text-success').show();
     }).catch(function (error) {
-      $('.validate-auth .error-message').text(error.responseJSON.message || '');
+      $('.validate-auth .error-message').text(error.responseJSON && error.responseJSON.message || '');
       $('.validate-auth.text-fail').show();
     }).always(function () {
       $('.validate-auth.text-progress').hide();

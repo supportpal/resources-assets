@@ -50,16 +50,17 @@ jQuery(function ($) {
     } else {
       $('.sp-customfield-options').hide();
     }
+    var type = $(this).val();
 
-    // Hide encrypt and regex fields if not password, text or textarea
-    if ($(this).val() == '6' || $(this).val() == '8' || $(this).val() == '9') {
-      $('.encrypt-field').removeClass('sp:hidden');
-      $('.customfield-regex').removeClass('sp:hidden');
-    } else {
+    // Encrypt field is only available for date, password, text or textarea.
+    var encryptable = ['3', '6', '8', '9'].indexOf(type) !== -1;
+    $('.encrypt-field').toggleClass('sp:hidden', !encryptable);
+    if (!encryptable) {
       $('.encrypt-field').find('input').prop('checked', false);
-      $('.encrypt-field').addClass('sp:hidden');
-      $('.customfield-regex').addClass('sp:hidden');
     }
+
+    // Regex field is only available for password, text or textarea.
+    $('.customfield-regex').toggleClass('sp:hidden', ['6', '8', '9'].indexOf(type) === -1);
   });
 
   // Selectize for brands

@@ -9,7 +9,7 @@
   }
 
   .flatpickr-input[readonly] {
-    @apply sp:opacity-100;
+    @apply sp:opacity-75 sp:cursor-auto;
   }
 
   .flatpickr-input[readonly]:focus {

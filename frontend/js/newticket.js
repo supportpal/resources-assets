@@ -1,6 +1,6 @@
 $(document).ready(function () {
   $('.datepicker').datepicker();
-  $('textarea[name="text"]').editor();
+  $('textarea[name="text"]').editor($.fn.editor.withImages());
 
   // Regex for email
   var re = /^(([^<>()[\]\.,;:\s@\"]+(\.[^<>()[\]\.,;:\s@\"]+)*)|(\".+\"))@(([^<>()[\]\.,;:\s@\"]+\.)+[^<>()[\]\.,;:\s@\"]{2,})$/i;

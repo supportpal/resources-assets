@@ -15,6 +15,7 @@
      */
     var defaults = {
       ticketId: null,
+      ticketChannel: null,
       userId: null,
       brandId: null,
       departmentId: null,
@@ -223,7 +224,7 @@
 
         // If posting a reply to the user, update the status in the notes and forwarding box.
         if ($form.find('input[name="reply_type"]').val() == '0') {
-          App.OperatorTicketView.setToStatus($('.message-form').find('input[name="to_status"]').val());
+          App.OperatorTicketView.setToStatus($('.message-form').find('select[name="to_status"]').val());
         }
 
         // Clear ticket attachments
@@ -783,7 +784,7 @@
         plugins.push('selfservice');
         toolbar += ' selfservice';
       }
-      return {
+      return $.fn.editor.withImages({
         plugins: plugins,
         toolbar: toolbar,
         toolbar_sticky: true,
@@ -803,7 +804,7 @@
             $(editor.getContainer()).find('.tox-editor-header').addClass('sp-with-quick-actions');
           }
         }
-      };
+      });
     };
 
     /**

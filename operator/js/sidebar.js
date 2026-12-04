@@ -1,21 +1,34 @@
 $(function () {
-  // =========================================================================
-  // Cookie helpers – shared by both sidebars
-  // =========================================================================
+  function getItem(name) {
+    try {
+      return localStorage.getItem('sp-' + name);
+    } catch (e) {
+      return null;
+    }
+  }
+  function setItem(name, value) {
+    try {
+      localStorage.setItem('sp-' + name, value);
+    } catch (e) {
+      // Not remembered.
+    }
+  }
 
-  var cookieOptions = {
-    samesite: 'lax',
-    path: '/'
-  };
-  function readCookie(name) {
-    return typeof Cookies !== 'undefined' ? Cookies.get(name) : null;
+  // Panel states for a sidebar, stored as one item of { panelId: 1 (open) | 0 (closed) }.
+  function getStates(name) {
+    try {
+      return JSON.parse(getItem(name)) || {};
+    } catch (e) {
+      return {};
+    }
   }
-  function writeCookie(name, value) {
-    if (typeof Cookies !== 'undefined') Cookies.set(name, value, cookieOptions);
+  function setStates(name, states) {
+    setItem(name, JSON.stringify(states));
   }
-  function removeCookie(name) {
-    if (typeof Cookies !== 'undefined') Cookies.remove(name);
-  }
+
+  // localStorage item names for storing panel open/closed state.
+  const navPanelStorageName = 'nav-panels';
+  const contextPanelStorageName = 'context-panels';
 
   // Shared sidebar state classes used by both navigation and context sidebars.
   var sidebarOpenClass = 'sp-sidebar-open';
@@ -33,8 +46,8 @@ $(function () {
   // Timer used to delay hiding the icon dropdown so the mouse can travel to it.
   var iconDropdownHideTimer = null;
 
-  // Restore sidebar panel collapsed/expanded states from cookies.
-  toggleAllCookieState();
+  // Restore sidebar panel collapsed/expanded states.
+  toggleNavSidebarPanels();
 
   // Toggle sidebar panel visibility when clicked.
   $navPanel.on('click', '.sp-collapsible', function (e) {
@@ -45,11 +58,15 @@ $(function () {
     if (isNavSidebarClosed()) {
       return;
     }
-    toggleSidebarPanel(this);
+    toggleNavSidebarPanel(this);
 
     // Store the collapsed/expanded state against the sidebar panel's own ID.
     var id = $(this).prop('id');
-    if (id) writeCookie(id, $(this).hasClass('sp-closed') ? 'sp-collapsed' : 'sp-expanded');
+    if (id) {
+      var states = getStates(navPanelStorageName);
+      states[id] = $(this).hasClass('sp-closed') ? 0 : 1;
+      setStates(navPanelStorageName, states);
+    }
   });
 
   // Show the icon dropdown on hover when the navigation sidebar is collapsed.
@@ -75,11 +92,56 @@ $(function () {
     // Close any open icon dropdown (and return any borrowed content) when toggling the sidebar.
     hideIconDropdown();
     toggleNavSidebar();
-    writeCookie('navigation-sidebar', $navPanel.hasClass(sidebarClosedClass) ? sidebarClosedClass : sidebarOpenClass);
+    setItem('navigation-sidebar', $navPanel.hasClass(sidebarClosedClass) ? sidebarClosedClass : sidebarOpenClass);
 
     // The context sidebar shares this row, so what fits there has just changed.
     $(window).trigger('resize.contextsidebar');
   });
+
+  /**
+   * Open / close the navigation sidebar.
+   */
+  function toggleNavSidebar() {
+    // Note: The remove and add classes are important to make sure this works when you change from small to large
+    // screen and vice versa after clicking the sidebar.
+    if ($(window).width() < 1024) {
+      // Mobile view
+      $navPanel.removeClass(sidebarClosedClass).addClass('sp:lg:w-72').toggleClass('sp:w-72 sp:w-11 ' + sidebarOpenClass);
+      $navPanel.find('.sp-toggle-sidebar').addClass('sp:lg:ms-72').toggleClass('sp:ms-72 sp:ms-11');
+    } else {
+      // Desktop view
+      $navPanel.removeClass('sp:w-72 ' + sidebarOpenClass).toggleClass('sp:lg:w-72 ' + sidebarClosedClass);
+      $navPanel.find('.sp-toggle-sidebar').removeClass('sp:ms-72').toggleClass('sp:lg:ms-72');
+    }
+  }
+
+  /**
+   * Toggle the visibility of a given sidebar panel.
+   *
+   * @param context
+   */
+  function toggleNavSidebarPanel(context) {
+    // Change direction of arrow.
+    $(context).find('.sp-chevron .fa-solid').toggleClass('fa-chevron-down fa-chevron-up');
+    $(context).toggleClass('sp-closed');
+
+    // Toggle sidebar panel content.
+    $(context).next().toggle();
+  }
+
+  /**
+   * Loop over each sidebar panel and toggle it. By default,
+   * all sidebar panels are expected to be open on DOM load.
+   */
+  function toggleNavSidebarPanels() {
+    var states = getStates(navPanelStorageName);
+    $navPanel.find('.sp-collapsible').each(function () {
+      var id = $(this).prop('id');
+      if (id && states[id] === 0 && !$(this).hasClass('sp-closed')) {
+        toggleNavSidebarPanel(this);
+      }
+    });
+  }
 
   // =========================================================================
   // Context sidebar – right side context
@@ -89,8 +151,7 @@ $(function () {
   if ($panel.length) {
     var $tabs = $panel.find('.sp-context-sidebar-tabs');
     var $content = $panel.find('.sp-context-sidebar-content');
-    var resizeCookieName = 'context-sidebar-width';
-    var contextCookieName = 'context-sidebar';
+    var resizeStorageName = 'context-sidebar-width';
     var minWidth = 384;
     // The sidebar can always be dragged out to at least this. Without it the cap lands on minWidth on a tablet-width
     // screen – worst of all with the navigation sidebar open, which takes 288px out of the same row – leaving the handle
@@ -102,7 +163,7 @@ $(function () {
 
     // The width the operator last chose. What's applied is this clamped to what currently fits,
     // so a preference set on a wide screen survives a narrower one and comes back afterwards.
-    var preferredWidth = parseInt(readCookie(resizeCookieName), 10) || 0;
+    var preferredWidth = parseInt(getItem(resizeStorageName), 10) || 0;
 
     // Build a tab-strip button from each sp-sidebar-panel's sp-icon.
     $content.find('.sp-sidebar-panel').each(function () {
@@ -136,47 +197,39 @@ $(function () {
     var $resizeHandle = $('<div>').addClass('sp-context-sidebar-resize-handle sp:hidden');
     $content.before($resizeHandle);
 
-    // Restore width + active panel(s) from cookies.
+    // Restore width + active panel(s).
     applyWidth();
 
-    // Only restore panel state from cookies on desktop; keep closed on mobile by default.
+    // Only restore panel state on desktop; keep closed on mobile by default.
     if ($(window).width() >= 1024) {
-      var savedState = readCookie(contextCookieName);
-      if (savedState) {
-        try {
-          var parsed = JSON.parse(savedState);
-          if (Array.isArray(parsed)) {
-            // Current format: JSON array of active panel IDs.
-            $.each(parsed, function (i, contextId) {
-              // Only activate if the panel is not hidden
-              var $panel = $content.find('[data-context-id="' + contextId + '"]');
-              if ($panel.length && !$panel.hasClass('sp:hidden')) {
-                activatePanel(contextId);
-              }
-            });
-          }
-          // JSON object = old multi-section format; silently discard.
-        } catch (e) {
-          // Plain string: old single-panel format.
-          var $panel = $content.find('[data-context-id="' + savedState + '"]');
-          if ($panel.length && !$panel.hasClass('sp:hidden')) {
-            activatePanel(savedState);
-          }
+      // Open the first panel saved as open. If any panel here has a saved state but none are open, the sidebar
+      // stays closed. With nothing saved, open the first panel marked as open by default.
+      var states = getStates(contextPanelStorageName),
+        openId = null,
+        hasSaved = false;
+      $content.find('.sp-sidebar-panel:not(.sp\\:hidden)').each(function () {
+        var state = states[$(this).data('context-id')];
+        if (state === 1) {
+          openId = $(this).data('context-id');
+          return false;
         }
-      } else {
-        // No saved state – open first panel marked as open by default.
-        var $firstPanel = $content.find('.sp-sidebar-panel[data-context-open]:not(.sp\\:hidden)').first();
-        if ($firstPanel.length) {
-          activatePanel($firstPanel.data('context-id'));
-        }
+        hasSaved = hasSaved || state !== undefined;
+      });
+      if (openId === null && !hasSaved) {
+        openId = $content.find('.sp-sidebar-panel[data-context-open]:not(.sp\\:hidden)').first().data('context-id');
       }
+      if (openId) activatePanel(openId);
     }
     syncContextSidebarVisibility();
+
+    // The tab that was open when the sidebar was last closed, so the keyboard toggle can reopen it.
+    var $lastActive = $();
 
     // Tab button – toggle the panel: activate + scroll if inactive, deactivate if already active.
     $tabs.on('click', '.sp-context-sidebar-tab-btn', function () {
       var contextId = $(this).data('context-target');
       if ($(this).hasClass('sp-sidebar-panel-active')) {
+        rememberActive();
         deactivatePanel(contextId);
       } else {
         deactivateAll();
@@ -184,17 +237,11 @@ $(function () {
         scrollToPanel(contextId);
       }
       syncContextSidebarVisibility();
-      savePanelState();
+      saveContextPanelState();
     });
-
-    // Toggle button (from HTML) – close all panels.
-    // helpdesk#3401 – also handle touchend for Safari iOS.
-    $panel.on('touchend click', '.sp-toggle-sidebar', function (e) {
-      e.preventDefault();
-      deactivateAll();
-      syncContextSidebarVisibility();
-      savePanelState();
-    });
+    App.KeyboardShortcuts.SHORTCUT_NEXT_CONTEXT_PANEL.bind(() => cyclePanel(1));
+    App.KeyboardShortcuts.SHORTCUT_PREVIOUS_CONTEXT_PANEL.bind(() => cyclePanel(-1));
+    App.KeyboardShortcuts.SHORTCUT_TOGGLE_CONTEXT_SIDEBAR.bind(toggleContextSidebar);
 
     // Resize drag (desktop only – handle is hidden on mobile via CSS).
     var resizing = false,
@@ -263,7 +310,7 @@ $(function () {
       touchId = null;
       $('body').removeClass('sp-context-sidebar-resizing');
       // A click that never moved leaves nothing to store.
-      if (preferredWidth) writeCookie(resizeCookieName, preferredWidth);
+      if (preferredWidth) setItem(resizeStorageName, preferredWidth);
     }
 
     /**
@@ -360,6 +407,46 @@ $(function () {
       $tabs.find('.sp-context-sidebar-tab-btn').removeClass('sp-sidebar-panel-active');
       $content.find('.sp-sidebar-panel').removeClass('sp-sidebar-panel-active');
     }
+
+    /**
+     * Open the panel before or after the active one, wrapping around at either end. Panels are opened by clicking
+     * their tab button, as addons listen for that click to load their content.
+     *
+     * @param {number} direction 1 for the next panel, -1 for the previous one.
+     */
+    function cyclePanel(direction) {
+      var $buttons = $tabs.find('.sp-context-sidebar-tab-btn:not(.sp\\:hidden)');
+      var index = $buttons.index($buttons.filter('.sp-sidebar-panel-active').first());
+      if (index === -1) index = direction > 0 ? -1 : 0;
+      // eq() counts back from the end for -1, so this wraps around both ways.
+      var $next = $buttons.eq((index + direction) % $buttons.length);
+      if (!$next.hasClass('sp-sidebar-panel-active')) $next.trigger('click');
+    }
+
+    /**
+     * Record the open panel's tab, so that toggleContextSidebar() can reopen it once the sidebar is closed.
+     * Call before deactivating, from every path that closes the sidebar.
+     */
+    function rememberActive() {
+      var $active = $tabs.find('.sp-context-sidebar-tab-btn.sp-sidebar-panel-active').first();
+      if ($active.length) $lastActive = $active;
+    }
+
+    /**
+     * Close the sidebar, or reopen the panel that was open when it was closed.
+     */
+    function toggleContextSidebar() {
+      if ($tabs.find('.sp-context-sidebar-tab-btn.sp-sidebar-panel-active').length) {
+        rememberActive();
+        deactivateAll();
+        syncContextSidebarVisibility();
+        saveContextPanelState();
+      } else if ($lastActive.is(':visible')) {
+        $lastActive.trigger('click');
+      } else {
+        $tabs.find('.sp-context-sidebar-tab-btn:not(.sp\\:hidden)').first().trigger('click');
+      }
+    }
     function syncContextSidebarVisibility() {
       var hasActive = $content.find('.sp-sidebar-panel.sp-sidebar-panel-active').length > 0;
       $content.toggleClass('sp:hidden', !hasActive);
@@ -376,12 +463,16 @@ $(function () {
     function syncResizeHandle(hasActive) {
       $resizeHandle.toggleClass('sp:hidden', !hasActive || getMaxWidth() <= minWidth);
     }
-    function savePanelState() {
-      var active = [];
-      $tabs.find('.sp-context-sidebar-tab-btn.sp-sidebar-panel-active').each(function () {
-        active.push($(this).data('context-target'));
+
+    /**
+     * Store each visible panel's open (1) / closed (0) state.
+     */
+    function saveContextPanelState() {
+      var states = getStates(contextPanelStorageName);
+      $tabs.find('.sp-context-sidebar-tab-btn:not(.sp\\:hidden)').each(function () {
+        states[$(this).data('context-target')] = $(this).hasClass('sp-sidebar-panel-active') ? 1 : 0;
       });
-      active.length ? writeCookie(contextCookieName, JSON.stringify(active)) : removeCookie(contextCookieName);
+      setStates(contextPanelStorageName, states);
     }
     function scrollToPanel(contextId) {
       var $target = $content.find('[data-context-id="' + contextId + '"]');
@@ -450,7 +541,7 @@ $(function () {
       syncResizeHandle(hasActiveVisible);
 
       // Save the updated state
-      savePanelState();
+      saveContextPanelState();
     };
 
     /**
@@ -458,8 +549,10 @@ $(function () {
      *
      * @param {string} contextId - The context panel ID to show
      * @param {boolean} activate - If true, activate the panel immediately
+     * @param {boolean} remember - If activating, remember it as open for the next page load. Pass false when the
+     *                             panel is opened for something transient, e.g. an incoming call.
      */
-    window.showContextPanel = function (contextId, activate = false) {
+    window.showContextPanel = function (contextId, activate = false, remember = true) {
       var $btn = $tabs.find('[data-context-target="' + contextId + '"]');
       var $panel = $content.find('[data-context-id="' + contextId + '"]');
       if (!$btn.length || !$panel.length) return;
@@ -468,9 +561,10 @@ $(function () {
       $btn.removeClass('sp:hidden');
       $panel.removeClass('sp:hidden');
       if (activate) {
+        deactivateAll();
         activatePanel(contextId);
         syncContextSidebarVisibility();
-        savePanelState();
+        if (remember) saveContextPanelState();
       }
     };
 
@@ -495,7 +589,7 @@ $(function () {
 
       // Update sidebar visibility and save state
       syncContextSidebarVisibility();
-      savePanelState();
+      saveContextPanelState();
     };
   }
 
@@ -595,49 +689,5 @@ $(function () {
       borrowed.$body.hide();
     }
     $iconDropdown.removeData('borrowed');
-  }
-
-  /**
-   * Open / close the navigation sidebar.
-   */
-  function toggleNavSidebar() {
-    // Note: The remove and add classes are important to make sure this works when you change from small to large
-    // screen and vice versa after clicking the sidebar.
-    if ($(window).width() < 1024) {
-      // Mobile view
-      $navPanel.removeClass(sidebarClosedClass).addClass('sp:lg:w-72').toggleClass('sp:w-72 sp:w-11 ' + sidebarOpenClass);
-      $navPanel.find('.sp-toggle-sidebar').addClass('sp:lg:ms-72').toggleClass('sp:ms-72 sp:ms-11');
-    } else {
-      // Desktop view
-      $navPanel.removeClass('sp:w-72 ' + sidebarOpenClass).toggleClass('sp:lg:w-72 ' + sidebarClosedClass);
-      $navPanel.find('.sp-toggle-sidebar').removeClass('sp:ms-72').toggleClass('sp:lg:ms-72');
-    }
-  }
-
-  /**
-   * Toggle the visibility of a given sidebar panel.
-   *
-   * @param context
-   */
-  function toggleSidebarPanel(context) {
-    // Change direction of arrow.
-    $(context).find('.sp-chevron .fa-solid').toggleClass('fa-chevron-down fa-chevron-up');
-    $(context).toggleClass('sp-closed');
-
-    // Toggle sidebar panel content.
-    $(context).next().toggle();
-  }
-
-  /**
-   * Loop over each sidebar panel and collapse it depending on the state of the cookie. By default,
-   * all sidebar panels are expected to be open on DOM load.
-   */
-  function toggleAllCookieState() {
-    $navPanel.find('.sp-collapsible').each(function () {
-      var id = $(this).prop('id');
-      if (id && readCookie(id) === 'sp-collapsed' && !$(this).hasClass('sp-closed')) {
-        toggleSidebarPanel(this);
-      }
-    });
   }
 });

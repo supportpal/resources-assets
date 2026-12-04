@@ -132,7 +132,7 @@
   div.dt-container .dt-paging .dt-paging-button:active,
   .dt-paging .dt-paging-button:hover,
   .dt-paging .dt-paging-button:active {
-    @apply sp:bg-tertiary! sp:border-0 sp:shadow-inner sp:text-primary! sp:cursor-pointer;
+    @apply sp:bg-none sp:bg-tertiary sp:border-0 sp:shadow-inner sp:text-primary! sp:cursor-pointer;
   }
 
   div.dt-container .dt-paging .dt-paging-button.disabled,
@@ -239,7 +239,7 @@
   table.dataTable thead > tr > th.dt-orderable-desc span.dt-column-order,
   table.dataTable thead > tr > th.dt-ordering-asc span.dt-column-order,
   table.dataTable thead > tr > th.dt-ordering-desc span.dt-column-order {
-    @apply sp:end-2!;
+    @apply sp:ms-2;
   }
 
   table.dataTable thead > tr > th.dt-orderable-asc span.dt-column-order:before,
@@ -314,8 +314,10 @@
     @apply sp:p-0;
   }
 
-  /* Small (sm) */
-  @media (min-width: 640px) {
+  /* Small (sm). Container query rather than a media query: the quick actions bar always sits inside
+     the content container, so it should follow the width it actually has. Everything else in this
+     file stays viewport-based - datatables also render outside any container (print pages, swal). */
+  @container (width >= theme(--container-sm)) {
     .sp-quick-actions .dt-paging-input,
     .sp-quick-actions .paginate_of {
       @apply sp:inline;
@@ -397,8 +399,54 @@
     @apply sp:pe-8!;
   }
 
-  .yadcf-filter.inuse {
-    @apply sp:bg-primary;
+  .yadcf-filter.inuse,
+  select.yadcf-filter.inuse + .ts-wrapper .ts-control {
+    @apply sp:bg-primary sp:rounded-e-none;
+  }
+
+  .yadcf-filter-wrapper .ts-wrapper.yadcf-filter {
+    @apply sp:inline-block sp:p-0! sp:align-top;
+  }
+
+  /* Grow to fit the selected value, as there's room in the panel and the value is what matters. */
+  div.sp-filter-results:not(.sp-condition-group) .ts-wrapper {
+    @apply sp:w-fit sp:min-w-54 sp:max-w-full;
+  }
+
+  div.sp-filter-results:not(.sp-condition-group) .filter_relid .ts-wrapper {
+    @apply sp:w-full;
+  }
+
+  div.sp-filter-results:not(.sp-condition-group) .ts-wrapper .ts-control {
+    @apply sp:min-w-0;
+  }
+
+  /* Stay on one line, rather than the search input wrapping below the selected value. */
+  div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single .ts-control {
+    @apply sp:flex-nowrap;
+  }
+
+  div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single .ts-control > .item {
+    @apply sp:block sp:min-w-0 sp:truncate;
+  }
+
+  /* Only take up space once something is typed, so that focusing the filter doesn't change its width. */
+  div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single.has-items .ts-control > input {
+    @apply sp:flex-none sp:field-sizing-content;
+  }
+
+  @supports not (field-sizing: content) {
+    div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single.has-items .ts-control > input {
+      @apply sp:w-0 sp:flex-1;
+    }
+
+    div.sp-filter-results:not(.sp-condition-group) .ts-wrapper.single.has-items.focus .ts-control > input {
+      @apply sp:min-w-8;
+    }
+  }
+
+  div.sp-filter-results:not(.sp-condition-group) .ts-dropdown {
+    @apply sp:w-max! sp:min-w-full sp:max-w-96;
   }
 
   .yadcf-filter > option {
@@ -410,6 +458,23 @@
   }
 
   .yadcf-filter-reset-button:before {
-    @apply sp:absolute sp:start-3 sp:top-2 sp:text-primary sp:font-icon sp:font-bold sp:content-["\f00d"];
+    @apply sp:font-icon sp:font-bold sp:text-primary sp:text-sm sp:content-["\f00d"];
+  }
+
+  input.yadcf-filter:not(.inuse) ~ .yadcf-filter-reset-button,
+  select.yadcf-filter:not(.inuse) ~ .yadcf-filter-reset-button,
+  .ts-wrapper:not(.has-items) ~ .yadcf-filter-reset-button,
+  div:has(> .ts-wrapper:not(.has-items)) + .yadcf-filter-reset-button {
+    @apply sp:invisible;
+  }
+
+  .sp-filter-datepicker:not(.sp-filter-active) + .yadcf-filter-reset-button {
+    @apply sp:hidden;
+  }
+
+  .sp-filter-datepicker.sp-filter-active:has(+ .yadcf-filter-reset-button),
+  .ts-wrapper.has-items:has(~ .yadcf-filter-reset-button) .ts-control,
+  div:has(+ .yadcf-filter-reset-button) > .ts-wrapper.has-items .ts-control {
+    @apply sp:rounded-e-none;
   }
 }

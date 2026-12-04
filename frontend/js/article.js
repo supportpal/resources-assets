@@ -28,8 +28,6 @@ $(document).ready(function () {
 
     // Make call
     $.get($('.sp-comments-block').data('commentRoute'), {
-      "articleId": $('.sp-article').data('articleId'),
-      "typeId": $('.sp-article').data('typeId'),
       "order": $(this).val()
     }, function (response) {
       if (response.status == 'success') {
@@ -59,8 +57,6 @@ $(document).ready(function () {
     var $this = $(this);
     $this.prop('disabled', 'disabled');
     $.get($('.sp-comments-block').data('commentRoute'), {
-      "articleId": $('.sp-article').data('articleId'),
-      "typeId": $('.sp-article').data('typeId'),
       "order": $('.sp-comment-ordering').val(),
       "last": $('.sp-comments-block > .sp-comment:last-child').data('id'),
       "startParent": $this.data('count')
@@ -94,8 +90,6 @@ $(document).ready(function () {
     var $this = $(this);
     $this.prop('disabled', 'disabled');
     $.get($('.sp-comments-block').data('commentRoute'), {
-      "articleId": $('.sp-article').data('articleId'),
-      "typeId": $('.sp-article').data('typeId'),
       "order": $('.sp-comment-ordering').val(),
       "parentId": $this.data('parent')
     }, function (response) {
@@ -152,12 +146,8 @@ $(document).ready(function () {
       $('.add-comment-form').trigger('click');
     }
 
-    // Add to textarea
-    var $editor = $('.add-comment').find('textarea').editor();
-    $editor.setContent('@' + name.replace(/\s/g, '').trim() + '&nbsp;');
-    $editor.selection.select(tinyMCE.activeEditor.getBody(), true);
-    $editor.selection.collapse(false);
-    $editor.focus();
+    // Focus the editor ready for the reply
+    $('.add-comment').find('textarea').editor().focus();
   })
 
   // Handles the rating of a comment
@@ -168,7 +158,7 @@ $(document).ready(function () {
       $that = $this.data('score') == '1' ? $this.next(['data-score']) : $this.prev('[data-score]');
 
     // Post data
-    $.post(laroute.route('selfservice.comment.rating'), {
+    $.post($('.sp-article').data('commentRatingRoute'), {
       "comment_id": $this.data('comment'),
       "score": $this.data('score')
     }, function (response) {
@@ -201,21 +191,17 @@ $(document).ready(function () {
   $('.sp-rate-article').on('click', function () {
     var $this = $(this),
       rating = $this.data('rating'),
-      feedbackLog = null;
+      feedbackStoreRoute = null;
     Swal.fire({
       allowOutsideClick: false
     });
     Swal.showLoading();
-    $.post(laroute.route('selfservice.article.rating', {
-      'id': $('.sp-article').data('articleId')
-    }), {
+    $.post($('.sp-article').data('ratingRoute'), {
       "rating": rating
     }).then(function (response) {
       if (response.status == 'success') {
-        feedbackLog = response.data.record;
-        $.get(laroute.route("selfservice.article.feedback", {
-          'id': $('.sp-article').data('articleId')
-        })).then(function (response) {
+        feedbackStoreRoute = response.data.feedback_route;
+        $.get(response.data.feedback_form_route).then(function (response) {
           if (response.status === "error") {
             return Swal.close();
           }
@@ -245,9 +231,7 @@ $(document).ready(function () {
                 name: '_token',
                 value: $('meta[name="csrf_token"]').prop('content')
               });
-              $.post(laroute.route('selfservice.article.feedback.store', {
-                'id': feedbackLog.id
-              }), data);
+              $.post(feedbackStoreRoute, data);
             }
           }).then(function (result) {
             $this.parents('.sp-rate-article-container').find('button').removeClass('selected');

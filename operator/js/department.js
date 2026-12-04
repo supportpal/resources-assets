@@ -453,7 +453,7 @@ jQuery(function ($) {
       item.find('.validate-auth.text-success').show();
     }).catch(function (error) {
       item.find('.validate-auth.text-progress').hide();
-      item.find('.error-message').text(error.message || '');
+      item.find('.error-message').text(error.message || error.responseJSON && error.responseJSON.message || '');
       item.find('.validate-auth.text-fail').show();
 
       // If email download, automatically trigger manual set up.

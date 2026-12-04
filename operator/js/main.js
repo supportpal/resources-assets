@@ -10,20 +10,19 @@ $(document).ready(function () {
   $(document).on('click', 'a.check_all, button.check_all, a.uncheck_all, button.uncheck_all', function (e) {
     e.preventDefault();
     const checked = $(this).hasClass('check_all');
-    $(this).parents('.sp-input-group').find('input[type="checkbox"]').prop('checked', checked).trigger('change');
+    $(this).closest('.sp-input-group').find('input[type="checkbox"]').prop('checked', checked).trigger('change');
   });
 
   // For opening collapsed form containers
   $(document.body).on('click', '.sp-form-container.sp-collapsed', function () {
     $(this).removeClass('sp-collapsed').find('.sp-chevron').remove();
-    $(this).find('.sp\\:hidden').not('.sp-translatable-modal').not('.sp-translatable-modal .sp:hidden').removeClass('sp:hidden');
+    $(this).find('.sp\\:hidden').not('.sp-translatable-modal').not('.sp-translatable-modal .sp\\:hidden').removeClass('sp:hidden');
   });
 
   // Toggle show/hide of the filter results area
   $(document.body).on('mousedown', 'button.sp-filter-results', function () {
-    var $div = $('div.sp-filter-results');
-    if ($div.length) {
-      $div.show();
+    var $div = $('div.sp-filter-results').toggleClass('sp:hidden');
+    if ($div.length && !$div.hasClass('sp:hidden')) {
       $('#content').animate({
         scrollTop: $div.position().top - 24
       }, 1000);
@@ -234,8 +233,8 @@ $(document).ready(function () {
     var $quickActions = $('.sp-quick-actions'),
       $ul = $quickActions.find('ul:first'),
       $li = $('<li>');
-    $quickActions.prepend($('<div>').addClass('sp-filter-grid sp:absolute sp:flex sp:w-full sp:bg-primary sp:px-3 sp:-mx-3 sp:z-50 sp:hidden').append($wrapper.find('div.dt-search').removeClass('sp:hidden').addClass('sp:grow sp:inline-block sp:sm:flex-initial')).append($('<button>').addClass('sp-filter-results sp:px-2 sp:rounded-s-none').prop('title', Lang.get('general.filter_results')).append('<i class="fa-solid fa-caret-down"></i>')));
-    $quickActions.find('.sp-filter-grid').find('input').addClass('sp:w-full sp:border-e-0 sp:rounded-e-none sp:sm:w-auto');
+    $quickActions.prepend($('<div>').addClass('sp-filter-grid sp:absolute sp:flex sp:w-full sp:bg-primary sp:px-3 sp:-mx-3 sp:z-50 sp:hidden').append($wrapper.find('div.dt-search').removeClass('sp:hidden').addClass('sp:grow sp:inline-block sp:@sm:flex-initial')).append($('<button>').addClass('sp-filter-results sp:px-2 sp:rounded-s-none').prop('title', Lang.get('general.filter_results')).append('<i class="fa-solid fa-caret-down"></i>')));
+    $quickActions.find('.sp-filter-grid').find('input').addClass('sp:w-full sp:border-e-0 sp:rounded-e-none sp:@sm:w-auto');
     $ul.append($li.addClass('sp-action-group sp:relative sp:float-end').append($('<div>').addClass('sp-grid-pagination sp:inline-block').append($wrapper.find('div.dt-paging').removeClass('sp:hidden'))));
     $ul.trigger('dt.header.init', $li);
   });
@@ -343,6 +342,18 @@ function operatorSelectizeConfig(overrides) {
       }
     }
   }, overrides || {});
+}
+
+/**
+ * The icon and name of a selectize option that has its icon in a data-icon attribute, e.g. a status or priority.
+ *
+ * @param item
+ * @param escape
+ * @param {string=} nameClass Extra classes for the name.
+ * @returns {string}
+ */
+function selectizeIconLabel(item, escape, nameClass) {
+  return (item.icon || '') + '<span class="' + (item.icon ? 'sp:ms-2 ' : '') + 'sp:align-middle' + (nameClass ? ' ' + nameClass : '') + '">' + escape(item.text) + '</span>';
 }
 function emailSelectizeConfig(plugins) {
   var re = /^(([^<>()[\]\.,;:\s@\"]+(\.[^<>()[\]\.,;:\s@\"]+)*)|(\".+\"))@(([^<>()[\]\.,;:\s@\"]+\.)+[^<>()[\]\.,;:\s@\"]{2,})$/i;

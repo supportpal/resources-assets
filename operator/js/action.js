@@ -186,7 +186,7 @@ $(function () {
       }
       var toolbar = typeof opts['toolbar'] !== 'undefined' ? opts['toolbar'] : $.fn.editor.defaults.toolbar;
       opts['toolbar'] = toolbar + ' | mergefields';
-      $(this).editor(opts);
+      $(this).editor($.fn.editor.withImages(opts));
     });
 
     // Initialise visible codemirror instances (we don't initialise on hidden textareas because CodeMirror

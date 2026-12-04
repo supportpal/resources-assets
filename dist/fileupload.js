@@ -4485,13 +4485,9 @@
           $(_this).trigger('upload:complete');
         }
       });
-      this.uppy.on('upload-error', function (file, error, response) {
+      this.uppy.on('upload-error', function (file, error, request) {
         if (!file) return;
-        var errorMessage = error.message || error.toString();
-        if (response && response.body && response.body.message) {
-          errorMessage = response.body.message;
-        }
-        _this.handleFailedUpload(file, errorMessage);
+        _this.handleFailedUpload(file, FileUpload.getUploadErrorMessage(error, request));
       });
       this.uppy.on('restriction-failed', function (file, error) {
         var message = error.message;
@@ -4508,6 +4504,24 @@
         }
         _this.errorHandler.handleUppyError(message, file ? file.name : '');
       });
+    };
+    /**
+     * Uppy reports every unsuccessful response as a network error, so use the message the server responded with.
+     */
+    FileUpload.getUploadErrorMessage = function (error, request) {
+      // Not instanceof, XMLHttpRequest can be replaced by other scripts (e.g. the debug bar).
+      if (!request || typeof request.status !== 'number' || request.status === 0) {
+        return error.message || error.toString();
+      }
+      try {
+        var body = JSON.parse(request.responseText);
+        if (body && typeof body.message === 'string' && body.message !== '') {
+          return body.message;
+        }
+      } catch (e) {
+        // Not a JSON response.
+      }
+      return Lang.get('core.upload_unknown_error');
     };
     /**
      * Get the cumulative size of all uploaded files.
